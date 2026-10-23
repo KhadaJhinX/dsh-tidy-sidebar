@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1 — 2026-10-23
+
+- Release 0.1.1.
+
 ## 0.1.0 — 2026-10-23
 
 - First packaged release: the sidebar column with drag reordering, the 更多
