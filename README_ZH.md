@@ -14,7 +14,7 @@
 ## 安装
 
 ```bash
-dsh plugin --profile desktop add dsh-tidy-sidebar
+dsh plugin --profile desktop add git+https://gitee.com/KhadaJhinX/dsh-tidy-sidebar.git
 ```
 
 或者从本地目录装：
@@ -22,6 +22,8 @@ dsh plugin --profile desktop add dsh-tidy-sidebar
 ```bash
 dsh plugin --profile desktop add file:/path/to/dsh-tidy-sidebar
 ```
+
+把 `desktop` 换成你实际启动的 profile（`web`、`tui` …）即可。
 
 装完**重启 DSH** —— 插件的宿主半边只在启动时加载（浏览器半边才会热更新）。
 
@@ -53,4 +55,4 @@ dsh plugin --profile desktop remove dsh-tidy-sidebar
 
 ## 许可
 
-MIT。
+MIT。内置侧栏取自 DSH `@deepseek-ai/dsh-client-ui-sidebar`（MIT，版权归 DeepSeek）。

@@ -16,14 +16,16 @@ A DSH plugin that makes the left sidebar column yours: **drag the rows into the 
 ## Install
 
 ```bash
-dsh plugin --profile desktop add dsh-tidy-sidebar
+dsh plugin --profile desktop add git+https://gitee.com/KhadaJhinX/dsh-tidy-sidebar.git
 ```
 
-or from a checkout:
+or from a local checkout:
 
 ```bash
 dsh plugin --profile desktop add file:/path/to/dsh-tidy-sidebar
 ```
+
+Swap `desktop` for whatever profile you boot (`web`, `tui`, …).
 
 Then **restart DSH** — the host half of a plugin is loaded at boot (only the browser bundle hot-reloads).
 
@@ -55,4 +57,4 @@ The arrangement is `{"order": [...ids], "folded": [...ids], "open": false}` — 
 
 ## License
 
-MIT.
+MIT. The bundled sidebar build is derived from DSH `@deepseek-ai/dsh-client-ui-sidebar` (MIT, © DeepSeek).
