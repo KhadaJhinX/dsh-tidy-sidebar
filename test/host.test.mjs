@@ -186,6 +186,13 @@ check(
   held.out.body,
 );
 
+/* the answer carries the arrangement, so a woken page needs no second request */
+check(
+  "the immediate watch answer carries the arrangement",
+  JSON.parse(held.out.body).order.length === 1,
+  held.out.body,
+);
+
 held = watchRes();
 let heldReq = makeReq("GET", `/tidy-sidebar/watch?since=${current}`);
 openWatchers.push(heldReq);
@@ -197,6 +204,11 @@ await call("POST", "/tidy-sidebar/prefs", JSON.stringify({ order: ["memory"], fo
 await held.done;
 const woken = JSON.parse(held.out.body).revision;
 check("a stored arrangement wakes the held watch", held.out.status === 200 && woken > current, held.out.body);
+check(
+  "the woken watch answers with the arrangement it woke for",
+  JSON.parse(held.out.body).order.join(",") === "memory" && JSON.parse(held.out.body).open === true,
+  held.out.body,
+);
 
 current = woken;
 held = watchRes();

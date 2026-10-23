@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2 — 2026-10-23
+
+- The held watch now answers with the arrangement itself, so a woken page needs one request instead of two; the client asks for the arrangement only when an older host answers the revision alone.
+
 ## 0.1.1 — 2026-10-23
 
 - Release 0.1.1.

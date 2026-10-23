@@ -15,7 +15,12 @@ const manifestPath = new URL("../package.json", import.meta.url);
 const changelogPath = new URL("../CHANGELOG.md", import.meta.url);
 const args = process.argv.slice(2);
 const dryRun = args.includes("--dry-run");
-const requested = args.find((arg) => !arg.startsWith("--"));
+/** Words that become the changelog entry; without them the entry just names the version. */
+const noteIndex = args.indexOf("--note");
+const note = noteIndex === -1 ? null : args[noteIndex + 1] ?? null;
+if (noteIndex !== -1 && (note === null || note.startsWith("--"))) throw new Error("release: --note needs a message after it");
+const consumed = noteIndex === -1 ? [] : [noteIndex, noteIndex + 1];
+const requested = args.find((arg, index) => !arg.startsWith("--") && !consumed.includes(index));
 
 const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
 const next = requested ?? bumpPatch(manifest.version);
@@ -40,7 +45,7 @@ const today = new Date().toISOString().slice(0, 10);
 const existing = readFileSync(changelogPath, "utf8").replace(/^\uFEFF/, "");
 const heading = "# Changelog\n\n";
 const body = existing.startsWith(heading) ? existing.slice(heading.length) : existing;
-writeFileSync(changelogPath, `${heading}## ${next} — ${today}\n\n- Release ${next}.\n\n${body}`, "utf8");
+writeFileSync(changelogPath, `${heading}## ${next} — ${today}\n\n- ${note ?? `Release ${next}.`}\n\n${body}`, "utf8");
 
 console.log("release: running the test harnesses");
 run(process.execPath, ["test/render.test.mjs"]);

@@ -84,10 +84,14 @@ let revisionState = 1;
 /** Watch requests held open, waiting for the next bump. */
 const heldWatches = [];
 let watchRequests = 0;
+/** Plain GET /prefs reads; a watch answer that already carries the arrangement must not add one. */
+let prefsReads = 0;
 const posted = [];
+/** The arrangement a watch answer carries; a host without one answers the revision alone. */
+const watchPayload = () => (remoteState === null ? { revision: revisionState } : { ...remoteState, revision: revisionState });
 const bumpWatches = () => {
   revisionState += 1;
-  for (const resolve of heldWatches.splice(0)) resolve({ ok: true, status: 200, json: async () => ({ revision: revisionState }) });
+  for (const resolve of heldWatches.splice(0)) resolve({ ok: true, status: 200, json: async () => watchPayload() });
 };
 /** Store an arrangement the way the other device would. */
 const setRemote = (next) => {
@@ -109,10 +113,11 @@ globalThis.fetch = async (url, init) => {
     watchRequests += 1;
     if (!watchSupported) return { ok: false, status: 404, json: async () => ({}) };
     const since = Number(new URL(target, "http://test.local/").searchParams.get("since"));
-    if (since !== revisionState) return { ok: true, status: 200, json: async () => ({ revision: revisionState }) };
+    if (since !== revisionState) return { ok: true, status: 200, json: async () => watchPayload() };
     return new Promise((resolve) => heldWatches.push(resolve));
   }
   if (remoteState === null) return { ok: false, status: 404, json: async () => ({}) };
+  prefsReads += 1;
   return { ok: true, status: 200, json: async () => remoteState };
 };
 const windowStub = {
@@ -669,6 +674,18 @@ check(
   "a change on the other device arrives while the page just waits",
   labels[0] === "记忆系统" && labels[1] === "技能管理",
   labels.join(" | "),
+);
+
+/* the woken watch already carried the arrangement, so no follow-up read happens */
+const readsBefore = prefsReads;
+setRemote({ order: ["skills", "memory", "plugins"], folded: [], open: false });
+await drain();
+nodes = render();
+labels = rows(nodes);
+check(
+  "a woken watch adopts its payload without a follow-up read",
+  labels[0] === "技能管理" && prefsReads === readsBefore,
+  labels.join(" | ") + "  reads: " + (prefsReads - readsBefore),
 );
 
 /* a held connection is one request, not a stream of them */
