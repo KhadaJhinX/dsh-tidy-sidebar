@@ -454,6 +454,11 @@ check("clicking 更多 opens the bucket", stored()?.open === true, JSON.stringif
 check("opening the bucket reveals the filed rows", hiddenIds().length === 0, hiddenIds().join(","));
 check("an open bucket is labelled 收起", moreRow().getAttribute("aria-label") === "收起", moreRow().getAttribute("aria-label"));
 check("an open bucket turns its chevron around", moreRow().classList.contains("dsh-tidy-more-open"), "");
+check(
+  "an open bucket lists its rows newest first, after the ordinary rows",
+  rankOrder().slice(-2).join(",") === "memory,plugins",
+  rankOrder().join(","),
+);
 click(moreRow());
 check(
   "clicking 收起 closes the bucket",

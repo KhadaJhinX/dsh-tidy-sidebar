@@ -1,8 +1,8 @@
 # Changelog
 
-## 0.1.3 — 2026-10-23
+## 0.1.4 — 2026-10-23
 
-- Decorates the built-in sidebar instead of rebuilding it: the patch layer is now a plain insert, so market updates hot-mount (refresh, not restart) and the market's own sidebar row survives a reload.
+- The newest row filed into 更多 now sits at the top of the bucket. Bucket rows take their flex order from the filing order instead of the slot order, so the row you just moved is the first one you see when the bucket opens. Also folds six duplicated code paths into shared helpers (one prefs parser, one drag-end, one layout signature) and fixes the signature mismatch that made the 400 ms re-scan repaint the column every tick.
 
 ## 0.1.3 — 2026-10-23
 
