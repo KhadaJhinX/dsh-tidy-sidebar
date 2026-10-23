@@ -1,0 +1,23 @@
+# dsh-tidy-sidebar bundle patch
+#
+# This file is the `dsh.bundle.patch` layer of the package: when the plugin is
+# installed through the official CLI —
+#
+#   dsh plugin --profile <name> add dsh-tidy-sidebar@<version>
+#
+# — the command reconciles `dsh.profile.bundles` against installed packages and,
+# seeing this declaration, appends `dsh-tidy-sidebar` to the bundle stack. The
+# profile boot then merges THIS patch exactly like the manual mount line.
+#
+# This plugin ships its own build of the sidebar column, because the drag
+# arrangement lives inside that column's render. The built-in row is therefore
+# switched off first; both halves register the same slot names (`sidebar`,
+# `shell.leading`), so leaving the built-in one enabled would register the
+# column twice.
+- id: ui-sidebar
+  name: '@deepseek-ai/dsh-client-ui-sidebar'
+  disabled: true
+
+- insert:
+    - id: tidy-sidebar
+      name: 'dsh-tidy-sidebar'
