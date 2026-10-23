@@ -60,7 +60,7 @@ dsh plugin --profile desktop remove dsh-tidy-sidebar
 
 ## 存储
 
-`$DSH_HOME/tidy-sidebar/panel-prefs.json`（默认 `~/.dsh/tidy-sidebar/panel-prefs.json`）。该文件不存在时，会先读一次打包前补丁留下的 `$DSH_HOME/sidebar-nav/panel-prefs.json`，升级不会丢顺序。
+`$DSH_HOME/tidy-sidebar/panel-prefs.json`（默认 `~/.dsh/tidy-sidebar/panel-prefs.json`）。删掉它即恢复官方顺序。
 
 ## 许可
 

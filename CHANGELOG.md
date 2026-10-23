@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.8 — 2026-10-23
+
+- Drops the one-time read of the arrangement the pre-package patch left behind: the package now has exactly one storage path, $DSH_HOME/tidy-sidebar/panel-prefs.json. Upgrading to this version needs one restart, because the host half that watches the bundle is what this update replaces.
+
 ## 0.1.7 — 2026-10-23
 
 - Drops the locale files: nothing read them, and their text described the built-in sidebar rather than this plugin. The package now ships only the host half, the browser half, the patch, the icon and the docs.

@@ -62,7 +62,7 @@ The arrangement is `{"order": [...ids], "folded": [...ids], "open": false}` — 
 
 ## Storage
 
-`$DSH_HOME/tidy-sidebar/panel-prefs.json` (default `~/.dsh/tidy-sidebar/panel-prefs.json`). If that file does not exist yet, the plugin reads the arrangement left by the pre-package patch at `$DSH_HOME/sidebar-nav/panel-prefs.json` once, so upgrading keeps your order.
+`$DSH_HOME/tidy-sidebar/panel-prefs.json` (default `~/.dsh/tidy-sidebar/panel-prefs.json`). Delete it to fall back to the built-in order.
 
 ## License
 
