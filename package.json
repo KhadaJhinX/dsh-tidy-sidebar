@@ -57,5 +57,8 @@
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.0.5"
   },
-  "icon": "./icon.svg"
+  "icon": "./icon.svg",
+  "scripts": {
+    "test": "node test/render.test.mjs && node test/host.test.mjs"
+  }
 }
