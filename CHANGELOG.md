@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.6 — 2026-10-23
+
+- Two audit trims and a docs correction: the empty-bucket path recorded what it drew instead of clearing the signature, so the 400ms re-scan stops redrawing a settled column, and apply is the decoration function rather than a wrapper. README now states that updating *to* 0.1.5 is the one update that still needs a restart.
+
 ## 0.1.5 — 2026-10-23
 
 - A newer build of the browser bundle now reloads the open page once, so an update through the market no longer needs a restart: the host half watches lib/client.js on disk and wakes every held watch with the new build stamp, and the page compares it with the one it loaded.
