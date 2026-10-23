@@ -29,6 +29,17 @@ Swap `desktop` for whatever profile you boot (`web`, `tui`, …).
 
 Then **restart DSH** — the host half of a plugin is loaded at boot (only the browser bundle hot-reloads).
 
+## Updating
+
+The plugin market compares **the repository's `package.json` version** with the installed one, so every release has to carry a version bump. One command does all of it:
+
+```bash
+npm run release          # 0.1.1 -> 0.1.2: bump, run the tests, commit, tag, push
+npm run release -- 0.2.0 # explicit version
+```
+
+Then the market's update row picks it up (its cache is 30 minutes) and reinstalling pulls the new HEAD.
+
 ## Uninstall
 
 ```bash

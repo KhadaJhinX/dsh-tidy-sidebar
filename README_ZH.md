@@ -27,6 +27,17 @@ dsh plugin --profile desktop add file:/path/to/dsh-tidy-sidebar
 
 装完**重启 DSH** —— 插件的宿主半边只在启动时加载（浏览器半边才会热更新）。
 
+## 更新
+
+插件市场比的是**仓库里 `package.json` 的版本号**和已装版本，所以每次发版都要带一次版本号变更。一条命令搞定：
+
+```bash
+npm run release          # 0.1.1 -> 0.1.2：改版本、跑测试、提交、打 tag、推送
+npm run release -- 0.2.0 # 指定版本号
+```
+
+之后插件市场的更新行就会出现（它缓存 30 分钟），点更新即拉取新的 HEAD。
+
 ## 卸载
 
 ```bash
