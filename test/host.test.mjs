@@ -45,8 +45,9 @@ check("apply registers the prefs prefix route", route !== null && route.kind ===
 check("the route lives under /tidy-sidebar", route !== null && route.path === "/tidy-sidebar/prefs", String(route && route.path));
 check("apply registers the watch prefix route", watchRoute !== null && watchRoute.kind === "prefix", String(watchRoute && watchRoute.path));
 /** The three arrangement fields, without the revision the client uses to notice a change. */
+/** The arrangement alone; the bookkeeping fields travel with it. */
 const body = (json) => {
-  const { revision, ...rest } = json ?? {};
+  const { revision, build, ...rest } = json ?? {};
   return rest;
 };
 
@@ -100,6 +101,12 @@ check(
   got.raw,
 );
 
+check(
+  "the answer carries the installed bundle so a page can notice an update",
+  typeof got.json.build === "string" && /^\d+:\d+$/.test(got.json.build),
+  String(got.json.build),
+);
+
 got = await call("POST", "/tidy-sidebar/prefs", JSON.stringify({ order: ["skills", "plugins"], folded: ["purge"], open: true, junk: 1 }));
 check(
   "a POST stores only the three known fields",
@@ -146,7 +153,16 @@ check(
 got = await call("POST", "/tidy-sidebar/prefs", "x".repeat(70 * 1024));
 check("an oversized body is a 413", got.status === 413, got.raw);
 
-check("the route is registered through an effect", disposed.length === 1, JSON.stringify(disposed));
+check(
+  "the routes are registered through an effect",
+  disposed.length === 2 && disposed.includes("tidy-sidebar: shared panel arrangement"),
+  JSON.stringify(disposed),
+);
+check(
+  "the installed bundle is watched so a page hears about an update",
+  disposed.includes("tidy-sidebar: bundle watch"),
+  JSON.stringify(disposed),
+);
 
 /* ---------- a stale temporary file never survives ---------- */
 writeFileSync(join(home, "tidy-sidebar", "panel-prefs.json.999.tmp"), "{broken", "utf8");

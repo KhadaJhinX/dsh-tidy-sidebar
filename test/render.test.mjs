@@ -188,6 +188,7 @@ const advance = (ms) => {
 
 /* ---------- storage and the host routes ---------- */
 const storage = new Map();
+const session = new Map();
 const posted = [];
 let remoteState = null;
 let watchSupported = false;
@@ -195,10 +196,16 @@ let revisionState = 1;
 const heldWatches = [];
 let prefsReads = 0;
 let watchRequests = 0;
+/** What the Host reports as the installed bundle; changes when an update lands. */
+let buildState = "build-1";
+/** Pages this tab asked to reload; the bundle reloads at most once per build. */
+const reloads = [];
 /** Every request the bundle made, for failure details. */
 const fetchLog = [];
 const watchPayload = () =>
-  remoteState === null ? { revision: revisionState } : { ...remoteState, revision: revisionState };
+  remoteState === null
+    ? { revision: revisionState, build: buildState }
+    : { ...remoteState, revision: revisionState, build: buildState };
 const bumpWatches = () => {
   revisionState += 1;
   for (const resolve of heldWatches.splice(0)) {
@@ -217,7 +224,7 @@ globalThis.fetch = async (url, init) => {
     posted.push(body);
     remoteState = { order: body.order, folded: body.folded, open: body.open };
     bumpWatches();
-    return { ok: true, status: 200, json: async () => ({ ...body, revision: revisionState }) };
+    return { ok: true, status: 200, json: async () => ({ ...body, revision: revisionState, build: buildState }) };
   }
   const target = String(url);
   if (target.includes("/watch")) {
@@ -229,7 +236,12 @@ globalThis.fetch = async (url, init) => {
   }
   if (remoteState === null) return { ok: false, status: 404, json: async () => ({}) };
   prefsReads += 1;
-  return { ok: true, status: 200, json: async () => remoteState };
+  return { ok: true, status: 200, json: async () => ({ ...remoteState, build: buildState }) };
+};
+const sessionStorageStub = {
+  getItem: (key) => (session.has(key) ? session.get(key) : null),
+  setItem: (key, value) => session.set(key, String(value)),
+  removeItem: (key) => session.delete(key),
 };
 const localStorageStub = {
   getItem: (key) => (storage.has(key) ? storage.get(key) : null),
@@ -303,6 +315,9 @@ function boot({ wide = true, prefs = null } = {}) {
   remoteState = null;
   watchSupported = false;
   revisionState = 1;
+  buildState = "build-1";
+  reloads.length = 0;
+  session.clear();
   if (prefs !== null) storage.set(STORE_KEY, JSON.stringify(prefs));
   const documentListeners = new Map();
   const html = new El("html");
@@ -341,6 +356,8 @@ function boot({ wide = true, prefs = null } = {}) {
   let exported = null;
   const win = {
     localStorage: localStorageStub,
+    sessionStorage: sessionStorageStub,
+    location: { reload: () => reloads.push(buildState) },
     __ModuleLoader__: {
       load({ factory }) {
         exported = factory(() => {
@@ -582,6 +599,38 @@ doc.emit("visibilitychange");
 flushIntervals();
 check("a visibility change re-scans without a reload", rows().length === 8, "rows: " + rows().length);
 check("the page still talks to the host after a re-scan", watchRequests >= 1, String(watchRequests));
+
+/* ---------- 16. a newer installed build reloads the page once ---------- */
+boot();
+await tick();
+watchSupported = true;
+setRemote({ order: [], folded: [], open: false });
+flushRetry();
+await tick();
+check("the first answer only records the build", reloads.length === 0, "reloads: " + reloads.length);
+buildState = "build-2";
+bumpWatches();
+await tick();
+check("a newer build on the host reloads the page", reloads.length === 1, "reloads: " + reloads.length);
+check("the reload is asked for the newer build", reloads[0] === "build-2", String(reloads[0]));
+buildState = "build-3";
+bumpWatches();
+await tick();
+check("a second new build does reload as well", reloads.length === 2, "reloads: " + reloads.length);
+
+/* The guard is per tab, so a page that survives its own reload cannot loop. */
+boot();
+await tick();
+watchSupported = true;
+setRemote({ order: [], folded: [], open: false });
+flushRetry();
+await tick();
+check("a fresh page starts with no reload", reloads.length === 0, "reloads: " + reloads.length);
+session.set("dsh-tidy-sidebar:reloaded-for", "build-2");
+buildState = "build-2";
+bumpWatches();
+await tick();
+check("a build already reloaded for is not asked for twice", reloads.length === 0, "reloads: " + reloads.length);
 
 for (const r of results) console.log((r.pass ? "PASS " : "FAIL ") + r.name + "  ->  " + r.detail);
 const failed = results.filter((r) => !r.pass);

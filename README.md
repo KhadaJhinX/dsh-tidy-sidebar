@@ -27,7 +27,7 @@ dsh plugin --profile desktop add file:/path/to/dsh-tidy-sidebar
 
 Swap `desktop` for whatever profile you boot (`web`, `tui`, …).
 
-Then **restart DSH** — the host half of a plugin is loaded at boot (only the browser bundle hot-reloads). An *update* through the plugin market is hot-mounted instead, so it only needs a page refresh.
+Then **restart DSH** — the host half of a plugin is loaded at boot (only the browser bundle hot-reloads). Later *updates* through the plugin market need no restart: the market still says "restart to apply" (it judges by the host half, which a plugin cannot change), but this plugin watches `lib/client.js` on disk and reloads the page once when a newer build lands, so that notice can be ignored.
 
 ## Updating
 
