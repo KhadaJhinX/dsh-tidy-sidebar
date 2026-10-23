@@ -9,15 +9,11 @@
 # seeing this declaration, appends `dsh-tidy-sidebar` to the bundle stack. The
 # profile boot then merges THIS patch exactly like the manual mount line.
 #
-# This plugin ships its own build of the sidebar column, because the drag
-# arrangement lives inside that column's render. The built-in row is therefore
-# switched off first; both halves register the same slot names (`sidebar`,
-# `shell.leading`), so leaving the built-in one enabled would register the
-# column twice.
-- id: ui-sidebar
-  name: '@deepseek-ai/dsh-client-ui-sidebar'
-  disabled: true
-
+# The patch is a plain insert on purpose. The built-in sidebar keeps its slot:
+# this plugin decorates the column that column already renders, so the built-in
+# entry must stay enabled. A plain insert is also the only shape the plugin
+# market can hot-mount, which is what makes an update take effect after a page
+# refresh instead of a full restart.
 - insert:
     - id: tidy-sidebar
       name: 'dsh-tidy-sidebar'

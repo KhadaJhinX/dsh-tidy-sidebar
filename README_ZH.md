@@ -25,7 +25,7 @@ dsh plugin --profile desktop add file:/path/to/dsh-tidy-sidebar
 
 把 `desktop` 换成你实际启动的 profile（`web`、`tui` …）即可。
 
-装完**重启 DSH** —— 插件的宿主半边只在启动时加载（浏览器半边才会热更新）。
+装完**重启 DSH** —— 插件的宿主半边只在启动时加载（浏览器半边才会热更新）。而通过插件市场**更新**走的是热挂载，只需刷新页面。
 
 ## 更新
 
@@ -42,19 +42,19 @@ npm run release -- 0.2.0 # 指定版本号
 dsh plugin --profile desktop remove dsh-tidy-sidebar
 ```
 
-自带侧栏会自动恢复：这个包的 patch 层随包一起消失。
+自带侧栏全程都在运行——本插件只是给它加装饰——所以卸载后就是干净的原始侧栏，没有需要修复的东西。
 
 ## 兼容性
 
-插件里的侧栏是 DSH `0.2.1-rc.2` 那一版，只加了收纳与同步逻辑，其余原样。如果某个 DSH 版本改了侧栏内部的 slot / props 契约，可能需要对应更新本插件；万一更新后这一列显示异常，卸载插件即可回到自带侧栏。
+本插件不自己构建侧栏，而是找到自带侧栏已经渲染的那一列，就地加装饰。行的识别靠 css-module 类名里稳定的后半段（`panelList`、`panelRow`、`panelTitle`、`panelGlyph`），排序用 flex `order`、收起用 `display: none`，所以既不动 DOM 节点，也不用让 React 知道。万一某个 DSH 版本把这些类名改了，装饰会直接不生效，你得到的就是普通侧栏——不会坏，也不用卸载。
 
 ## 结构
 
 | 部分 | 文件 | 作用 |
 | --- | --- | --- |
 | 宿主半边 | `lib/index.js` | `/tidy-sidebar` 下两条路由：`prefs`（读写顺序）、`watch`（挂起请求，顺序变化时回应）。写入走临时文件 + `rename`，不会读到写了一半的文件。 |
-| 浏览器半边 | `lib/client.js` | 侧栏本体：与自带侧栏同样的结构，另加拖动、更多桶与同步循环。 |
-| patch 层 | `cordis.patch.yml` | 关掉自带的 `ui-sidebar`，挂上本插件。 |
+| 浏览器半边 | `lib/client.js` | 装饰层：给每行打上面板 id、套用顺序、画出「更多」行，并负责拖动、触屏与同步。 |
+| patch 层 | `cordis.patch.yml` | 纯 `insert` 本包。自带的 `ui-sidebar` 保持启用，这样别的插件（比如插件市场）的侧栏行才不会随着本 bundle 重载而消失。 |
 
 顺序的格式是 `{"order": [...ids], "folded": [...ids], "open": false}` —— 行顺序、收进「更多」的行、桶是否展开。不认识的 id 会被忽略，所以卸载某个插件后它自动从顺序里消失。
 

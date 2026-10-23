@@ -1,109 +1,220 @@
-// Dependency-free render test for lib/client.js.
-// Fakes just enough React + host stubs to render SidebarRoot, then exercises
-// drag-and-drop reordering, the 更多 bucket and the cross-device sync loop
-// through the real component code. Run with `node test/render.test.mjs`.
+// Dependency-free test for lib/client.js.
+//
+// The bundle no longer renders a React tree: it decorates the column the
+// built-in sidebar already rendered. So this test builds a stand-in column made
+// of plain elements carrying the built-in css-module class names, boots the
+// bundle against a minimal DOM shim, and drives the delegated drag / touch /
+// click listeners it installs on that list. Each scenario boots a fresh copy of
+// the bundle, so no state leaks between them. Run with
+// `node test/render.test.mjs`.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const TARGET = process.env.CLIENT_JS ?? fileURLToPath(new URL("../lib/client.js", import.meta.url));
 const code = readFileSync(TARGET, "utf8");
+const STORE_KEY = "dsh.sidebar.panelPrefs.v1";
 
-/* ---------- minimal React ---------- */
-const hookStore = [];
-let hookIndex = 0;
-let dirty = false;
-const react = {
-  useState(init) {
-    const i = hookIndex++;
-    if (!(i in hookStore)) hookStore[i] = typeof init === "function" ? init() : init;
-    const set = (value) => {
-      hookStore[i] = typeof value === "function" ? value(hookStore[i]) : value;
-      dirty = true;
-    };
-    return [hookStore[i], set];
-  },
-  useRef(init) {
-    const i = hookIndex++;
-    if (!(i in hookStore)) hookStore[i] = { current: init };
-    return hookStore[i];
-  },
-  useEffect(fn, deps) {
-    const i = hookIndex++;
-    const prev = hookStore[i];
-    const same =
-      prev !== void 0 &&
-      prev.deps !== void 0 &&
-      deps !== void 0 &&
-      prev.deps.length === deps.length &&
-      deps.every((d, k) => Object.is(d, prev.deps[k]));
-    if (same) return;
-    if (prev !== void 0 && typeof prev.cleanup === "function") prev.cleanup();
-    const entry = { source: fn, deps };
-    hookStore[i] = entry;
-    const cleanup = fn();
-    if (typeof cleanup === "function") entry.cleanup = cleanup;
-  },
-  useMemo(fn) {
-    hookIndex++;
-    return fn();
-  },
-  useCallback(fn) {
-    hookIndex++;
-    return fn;
-  },
+/* ---------- timers, under the test's control ---------- */
+/* The bundle keeps one retry timer and one long-press timer; neither may run on
+   its own, or the test would depend on wall-clock timing. */
+const timers = new Map();
+let timerSeq = 0;
+globalThis.setTimeout = (fn, ms) => {
+  const id = ++timerSeq;
+  timers.set(id, { fn, ms });
+  return id;
 };
-const jsx = (type, props) => ({ $$el: true, type, props: props ?? {} });
-const jsxRuntime = { jsx, jsxs: jsx, Fragment: "Fragment" };
-
-/* ---------- host stubs ---------- */
-/* The bundle polls with a bare setInterval; keep it under the test's control. */
+globalThis.clearTimeout = (id) => {
+  timers.delete(id);
+};
 const intervals = new Map();
 let intervalSeq = 0;
-globalThis.setInterval = (fn) => {
+globalThis.setInterval = (fn, ms) => {
   const id = ++intervalSeq;
-  intervals.set(id, fn);
+  intervals.set(id, { fn, ms });
   return id;
 };
 globalThis.clearInterval = (id) => {
   intervals.delete(id);
 };
-/** Fire every live poll once, then let its fetch settle. */
-const poll = async () => {
-  for (const fn of [...intervals.values()]) fn();
-  for (let i = 0; i < 6; i += 1) await Promise.resolve();
+/** Fire the short timers (long press), never the long retry one. */
+const flushShort = () => {
+  for (const [id, timer] of [...timers]) {
+    if (timer.ms > 1000) continue;
+    timers.delete(id);
+    timer.fn();
+  }
+};
+/** Fire the retry timer so the held watch is attempted again. */
+const flushRetry = () => {
+  for (const [id, timer] of [...timers]) {
+    if (timer.ms <= 1000) continue;
+    timers.delete(id);
+    timer.fn();
+  }
+};
+const flushIntervals = () => {
+  for (const entry of [...intervals.values()]) entry.fn();
+};
+const tick = async () => {
+  for (let i = 0; i < 16; i += 1) await Promise.resolve();
   await new Promise((resolve) => setImmediate(resolve));
 };
+
+/* ---------- a DOM small enough to reason about ---------- */
+const CLASS_STAR = /^\[class\*="(.*)"\]$/;
+const ATTR_ONLY = /^\[([\w-]+)\]$/;
+const TAG_ATTR_EQ = /^([a-zA-Z]+)\[([\w-]+)="(.*)"\]$/;
+const matches = (el, selector) => {
+  const star = CLASS_STAR.exec(selector);
+  if (star !== null) return el.className.includes(star[1]);
+  const attr = ATTR_ONLY.exec(selector);
+  if (attr !== null) return el.hasAttribute(attr[1]);
+  const tagged = TAG_ATTR_EQ.exec(selector);
+  if (tagged !== null) return el.tagName === tagged[1].toUpperCase() && el.getAttribute(tagged[2]) === tagged[3];
+  throw new Error("unsupported selector: " + selector);
+};
+
+class ClassList {
+  constructor(el) {
+    this.el = el;
+  }
+  add(...names) {
+    for (const name of names) if (typeof name === "string" && name !== "") this.el.classes.add(name);
+  }
+  remove(...names) {
+    for (const name of names) this.el.classes.delete(name);
+  }
+  contains(name) {
+    return this.el.classes.has(name);
+  }
+  toggle(name, force) {
+    const on = force === void 0 ? !this.contains(name) : force === true;
+    if (on) this.add(name);
+    else this.remove(name);
+    return on;
+  }
+  get value() {
+    return [...this.el.classes].join(" ");
+  }
+  [Symbol.iterator]() {
+    return this.el.classes[Symbol.iterator]();
+  }
+}
+
+class El {
+  constructor(tag) {
+    this.tagName = String(tag).toUpperCase();
+    this.classes = new Set();
+    this.classList = new ClassList(this);
+    this.style = {};
+    this.children = [];
+    this.parent = null;
+    this.attrs = new Map();
+    this.dataset = {};
+    this.listeners = new Map();
+    this.textContent = "";
+    this.rect = { top: 0, height: 36 };
+  }
+  get className() {
+    return [...this.classes].join(" ");
+  }
+  set className(value) {
+    this.classes = new Set(String(value).split(/\s+/).filter(Boolean));
+  }
+  get lastElementChild() {
+    return this.children.length === 0 ? null : this.children[this.children.length - 1];
+  }
+  appendChild(child) {
+    if (child.parent !== null) child.parent.children.splice(child.parent.children.indexOf(child), 1);
+    child.parent = this;
+    this.children.push(child);
+    return child;
+  }
+  remove() {
+    if (this.parent === null) return;
+    this.parent.children.splice(this.parent.children.indexOf(this), 1);
+    this.parent = null;
+  }
+  setAttribute(name, value) {
+    this.attrs.set(name, String(value));
+  }
+  getAttribute(name) {
+    return this.attrs.has(name) ? this.attrs.get(name) : null;
+  }
+  hasAttribute(name) {
+    return this.attrs.has(name);
+  }
+  removeAttribute(name) {
+    this.attrs.delete(name);
+  }
+  matches(selector) {
+    return matches(this, selector);
+  }
+  closest(selector) {
+    let node = this;
+    while (node !== null) {
+      if (matches(node, selector)) return node;
+      node = node.parent;
+    }
+    return null;
+  }
+  querySelector(selector) {
+    for (const child of this.children) {
+      if (matches(child, selector)) return child;
+      const deep = child.querySelector(selector);
+      if (deep !== null) return deep;
+    }
+    return null;
+  }
+  addEventListener(type, fn) {
+    const list = this.listeners.get(type) ?? [];
+    list.push(fn);
+    this.listeners.set(type, list);
+  }
+  getBoundingClientRect() {
+    return this.rect;
+  }
+}
+
+/* ---------- a clock the test can move ---------- */
+let clockSkew = 0;
+const realNow = Date.now.bind(Date);
+Date.now = () => realNow() + clockSkew;
+/** Move past the window in which a drop swallows the following click. */
+const advance = (ms) => {
+  clockSkew += ms;
+};
+
+/* ---------- storage and the host routes ---------- */
 const storage = new Map();
-const listeners = new Map();
-/** What the host route answers: null means the route is absent (404). */
-let remoteState = null;
-/** Whether the host exposes the held watch route. */
-let watchSupported = false;
-/** Host revision, bumped by every stored arrangement. */
-let revisionState = 1;
-/** Watch requests held open, waiting for the next bump. */
-const heldWatches = [];
-let watchRequests = 0;
-/** Plain GET /prefs reads; a watch answer that already carries the arrangement must not add one. */
-let prefsReads = 0;
 const posted = [];
-/** The arrangement a watch answer carries; a host without one answers the revision alone. */
-const watchPayload = () => (remoteState === null ? { revision: revisionState } : { ...remoteState, revision: revisionState });
+let remoteState = null;
+let watchSupported = false;
+let revisionState = 1;
+const heldWatches = [];
+let prefsReads = 0;
+let watchRequests = 0;
+/** Every request the bundle made, for failure details. */
+const fetchLog = [];
+const watchPayload = () =>
+  remoteState === null ? { revision: revisionState } : { ...remoteState, revision: revisionState };
 const bumpWatches = () => {
   revisionState += 1;
-  for (const resolve of heldWatches.splice(0)) resolve({ ok: true, status: 200, json: async () => watchPayload() });
+  for (const resolve of heldWatches.splice(0)) {
+    resolve({ ok: true, status: 200, json: async () => watchPayload() });
+  }
 };
-/** Store an arrangement the way the other device would. */
 const setRemote = (next) => {
   remoteState = next;
   bumpWatches();
 };
 globalThis.fetch = async (url, init) => {
   const method = init?.method ?? "GET";
+  fetchLog.push(method + " " + String(url) + " rev=" + revisionState + (watchSupported ? " wOn" : " wOff"));
   if (method === "POST") {
     const body = JSON.parse(init.body);
     posted.push(body);
-    /* the real host stores it, so a later read returns what was just written */
     remoteState = { order: body.order, folded: body.folded, open: body.open };
     bumpWatches();
     return { ok: true, status: 200, json: async () => ({ ...body, revision: revisionState }) };
@@ -120,114 +231,13 @@ globalThis.fetch = async (url, init) => {
   prefsReads += 1;
   return { ok: true, status: 200, json: async () => remoteState };
 };
-const windowStub = {
-  localStorage: {
-    getItem: (k) => (storage.has(k) ? storage.get(k) : null),
-    setItem: (k, v) => storage.set(k, String(v)),
-    removeItem: (k) => storage.delete(k),
-  },
-  setTimeout: () => 0,
-  clearTimeout: () => {},
-  addEventListener: (type, fn) => {
-    const list = listeners.get(type) ?? [];
-    list.push(fn);
-    listeners.set(type, list);
-  },
-  removeEventListener: (type, fn) => {
-    const list = listeners.get(type);
-    if (list === void 0) return;
-    const at = list.indexOf(fn);
-    if (at >= 0) list.splice(at, 1);
-  },
-  __ModuleLoader__: { load: () => {} },
-};
-const emit = (type, event) => {
-  for (const fn of listeners.get(type) ?? []) fn(event);
-};
-/** The row a finger is over, or null. */
-let hitRow = null;
-const docListeners = new Map();
-const documentStub = {
-  baseURI: "http://test.local/",
-  hidden: false,
-  focused: true,
-  hasFocus() {
-    return this.focused;
-  },
-  documentElement: { hasAttribute: () => false },
-  querySelector: () => ({}),
-  createElement: () => ({ dataset: {}, textContent: "" }),
-  head: { appendChild: () => {} },
-  addEventListener: (type, fn) => {
-    const list = docListeners.get(type) ?? [];
-    list.push(fn);
-    docListeners.set(type, list);
-  },
-  removeEventListener: (type, fn) => {
-    const list = docListeners.get(type);
-    if (list === void 0) return;
-    const at = list.indexOf(fn);
-    if (at >= 0) list.splice(at, 1);
-  },
-  emitDoc: (type) => {
-    for (const fn of docListeners.get(type) ?? []) fn();
-  },
-  elementFromPoint: () => {
-    if (hitRow === null) return null;
-    const row = {
-      getAttribute: () => hitRow.id,
-      getBoundingClientRect: () => ({ top: hitRow.top, height: hitRow.height }),
-    };
-    return { closest: (selector) => (selector === "[data-panel-row]" ? row : null) };
-  },
+const localStorageStub = {
+  getItem: (key) => (storage.has(key) ? storage.get(key) : null),
+  setItem: (key, value) => storage.set(key, String(value)),
+  removeItem: (key) => storage.delete(key),
 };
 
-/* ---------- fake module deps ---------- */
-const Tooltip = (props) => props.children;
-const primitives = new Proxy(
-  {
-    Tooltip,
-    isDarwinDesktop: () => false,
-    ShortcutKeys: () => null,
-  },
-  { get: (t, k) => (k in t ? t[k] : () => null) },
-);
-const slots = { resolveSlotLabel: (label) => (typeof label === "string" ? label : null) };
-const store = {
-  createSnapshotStore(initial) {
-    let value = initial;
-    return {
-      getSnapshot: () => value,
-      set: (next) => {
-        value = next;
-      },
-    };
-  },
-};
-const modules = {
-  react,
-  "react/jsx-runtime": jsxRuntime,
-  "@deepseek-ai/dsh-client-store": store,
-  "@deepseek-ai/dsh-client-ui-slots": slots,
-  "@deepseek-ai/dsh-client-ui-primitives": primitives,
-};
-
-/* ---------- load the bundle ---------- */
-let exported = null;
-const windowProxy = {
-  ...windowStub,
-  __ModuleLoader__: {
-    load({ factory }) {
-      exported = factory((spec) => {
-        if (!(spec in modules)) throw new Error("unstubbed module: " + spec);
-        return modules[spec];
-      });
-    },
-  },
-};
-new Function("window", "document", "console", code)(windowProxy, documentStub, console);
-
-/* ---------- drive apply() ---------- */
+/* ---------- the stand-in column ---------- */
 const PANELS = [
   { id: "plugins", order: 10, label: "插件" },
   { id: "plugin-market", order: 20, label: "插件市场" },
@@ -238,485 +248,337 @@ const PANELS = [
   { id: "memory", order: 70, label: "记忆系统" },
   { id: "skills", order: 80, label: "技能管理" },
 ];
-const components = {};
+/** What the built-in column renders: one button per registered panel. */
+function buildColumn({ wide = true } = {}) {
+  const list = new El("nav");
+  list.className = "_2H3hWW_panelList";
+  list.setAttribute("aria-label", "panels.label");
+  PANELS.slice().sort((a, b) => a.order - b.order).forEach((panel, index) => {
+    const row = new El("button");
+    row.className = "_2H3hWW_panelRow";
+    row.setAttribute("type", "button");
+    row.setAttribute("aria-label", panel.label);
+    row.rect = { top: 100 + index * 40, height: 36 };
+    const glyph = new El("span");
+    glyph.className = "_2H3hWW_panelGlyph";
+    row.appendChild(glyph);
+    if (wide) {
+      const title = new El("span");
+      title.className = "_2H3hWW_panelTitle _2H3hWW_wide";
+      title.textContent = panel.label;
+      row.appendChild(title);
+    }
+    list.appendChild(row);
+  });
+  return list;
+}
+
+/* ---------- boot one fresh copy of the bundle ---------- */
+/* Cordis hands back a disposer per effect; a boot must run them, or the previous
+   instance keeps its watch loop alive and pollutes the next scenario. */
+let disposers = [];
 const ctx = {
-  get: (name) => ({ startSession() {}, track() {}, toggleSidebar() {}, selectPanel() {} }),
   effect: (fn) => {
-    fn();
+    const dispose = fn();
+    if (typeof dispose === "function") disposers.push(dispose);
+    return dispose;
   },
-  locale: { register: () => {}, subscribe: () => () => {} },
-  layout: { toggleSidebar() {}, selectPanel() {} },
-  shortcuts: { catalog: () => [] },
-  uiWorkspace: { startSession() {} },
   slots: {
-    entriesOfSlot: (name) => (name === "sidebar.panellist" ? PANELS.map((p) => ({ options: p })) : []),
+    entriesOfSlot: (name) => (name === "sidebar.panellist" ? PANELS.map((panel) => ({ options: panel })) : []),
     subscribe: () => () => {},
-    inject: (name, register) => register(),
-    register: (options, component) => {
-      components[options.name] = component;
-      return () => {};
-    },
   },
 };
-exported.apply(ctx);
-const SidebarRoot = components.sidebar;
-if (typeof SidebarRoot !== "function") throw new Error("sidebar component not registered");
-
-/* ---------- render helpers ---------- */
-const panelsSnapshot = PANELS.slice().sort((a, b) => a.order - b.order);
-const selected = [];
-const props = {
-  collapsed: false,
-  width: 280,
-  startSession() {},
-  toggleSidebar() {},
-  selectPanel: (id) => selected.push(id),
-  usePanels: (selector) => selector(panelsSnapshot),
-  useShortcuts: (selector) => selector([]),
-  usePanelInfo: (selector) => selector({ activePanelId: null }),
-  t: (key) => key,
-  renderSlot: () => null,
-};
-
-function walk(node, out) {
-  if (node === null || node === void 0 || node === false || node === true) return;
-  if (Array.isArray(node)) {
-    for (const child of node) walk(child, out);
-    return;
-  }
-  if (typeof node === "string" || typeof node === "number") {
-    out.push({ text: String(node) });
-    return;
-  }
-  if (!node.$$el) return;
-  if (typeof node.type === "function") {
-    walk(node.type(node.props), out);
-    return;
-  }
-  out.push({ tag: node.type, props: node.props });
-  walk(node.props.children, out);
-}
-
-function remount(nextProps) {
-  hookStore.length = 0;
-  /* A fresh mount never inherits the previous mount's poll or held watch. */
+let doc = null;
+let column = null;
+function boot({ wide = true, prefs = null } = {}) {
+  for (const dispose of disposers.splice(0)) dispose();
   intervals.clear();
+  timers.clear();
   heldWatches.length = 0;
-  Object.assign(props, nextProps);
-  return render();
+  storage.clear();
+  posted.length = 0;
+  prefsReads = 0;
+  watchRequests = 0;
+  fetchLog.length = 0;
+  remoteState = null;
+  watchSupported = false;
+  revisionState = 1;
+  if (prefs !== null) storage.set(STORE_KEY, JSON.stringify(prefs));
+  const documentListeners = new Map();
+  const html = new El("html");
+  const head = new El("head");
+  html.appendChild(head);
+  let hitElement = null;
+  doc = {
+    baseURI: "http://test.local/",
+    hidden: false,
+    head,
+    documentElement: html,
+    createElement: (tag) => new El(tag),
+    createElementNS: (_ns, tag) => new El(tag),
+    querySelector: (selector) => html.querySelector(selector),
+    elementFromPoint: () => hitElement,
+    setHit: (el) => {
+      hitElement = el;
+    },
+    addEventListener: (type, fn) => {
+      const list = documentListeners.get(type) ?? [];
+      list.push(fn);
+      documentListeners.set(type, list);
+    },
+    removeEventListener: (type, fn) => {
+      const list = documentListeners.get(type);
+      if (list === void 0) return;
+      const at = list.indexOf(fn);
+      if (at >= 0) list.splice(at, 1);
+    },
+    emit: (type) => {
+      for (const fn of documentListeners.get(type) ?? []) fn();
+    },
+  };
+  column = buildColumn({ wide });
+  html.appendChild(column);
+  let exported = null;
+  const win = {
+    localStorage: localStorageStub,
+    __ModuleLoader__: {
+      load({ factory }) {
+        exported = factory(() => {
+          throw new Error("the decorating half must not require anything");
+        });
+      },
+    },
+  };
+  new Function("window", "document", "console", code)(win, doc, console);
+  exported.apply(ctx);
+  return exported;
 }
 
-function render() {
-  hookIndex = 0;
-  dirty = false;
-  const tree = SidebarRoot(props);
-  const nodes = [];
-  walk(tree, nodes);
-  return nodes;
-}
-
-const ROW_LABELS = new Set([...PANELS.map((p) => p.label), "更多", "收起"]);
-function rows(nodes) {
-  return nodes
-    .filter((n) => n.tag === "button" && ROW_LABELS.has(n.props["aria-label"]))
-    .map((n) => n.props["aria-label"]);
-}
-function button(nodes, label) {
-  return nodes.find((n) => n.tag === "button" && n.props["aria-label"] === label);
-}
-function texts(nodes, label) {
-  const b = button(nodes, label);
-  if (b === void 0) return [];
-  const out = [];
-  walk(b.props.children, out);
-  return out.filter((n) => n.text).map((n) => n.text);
-}
-
-/* ---------- drag gestures ---------- */
-const ROW_BOX = { getBoundingClientRect: () => ({ top: 100, height: 36 }) };
-const dragEvent = (clientY) => ({
+/* ---------- helpers over the rendered column ---------- */
+const rows = () => column.children.filter((node) => node.hasAttribute("data-tidy-id"));
+const rowOf = (id) => rows().find((node) => node.getAttribute("data-tidy-id") === id) ?? null;
+const more = () => column.children.find((node) => node.hasAttribute("data-tidy-more")) ?? null;
+const moreRow = () => {
+  const node = more();
+  if (node === null) throw new Error("expected a 更多 row");
+  return node;
+};
+const rankOrder = () =>
+  rows()
+    .slice()
+    .sort((a, b) => Number(a.style.order) - Number(b.style.order))
+    .map((node) => node.getAttribute("data-tidy-id"));
+const hiddenIds = () =>
+  rows()
+    .filter((node) => node.style.display === "none")
+    .map((node) => node.getAttribute("data-tidy-id"));
+const stored = () => JSON.parse(storage.get(STORE_KEY) ?? "null");
+const fire = (type, event) => {
+  for (const fn of column.listeners.get(type) ?? []) fn(event);
+};
+const baseEvent = (target, extra) => ({
+  target,
   preventDefault() {},
-  dataTransfer: { setData() {}, effectAllowed: "", dropEffect: "" },
-  clientY,
-  currentTarget: ROW_BOX,
+  stopPropagation() {},
+  ...extra,
 });
-const start = (nodes, label) => button(nodes, label).props.onDragStart(dragEvent(100));
-const hover = (nodes, label, clientY = 110) => button(nodes, label).props.onDragOver(dragEvent(clientY));
-const leave = (nodes, label) => button(nodes, label).props.onDragLeave();
-const dropOn = (nodes, label, clientY = 110) => button(nodes, label).props.onDrop(dragEvent(clientY));
-const endDrag = (nodes, label) => button(nodes, label).props.onDragEnd();
+const dragStart = (id) =>
+  fire("dragstart", baseEvent(rowOf(id), { dataTransfer: { setData() {}, effectAllowed: "", dropEffect: "" } }));
+const dragOver = (target, clientY) => fire("dragover", baseEvent(target, { clientY, dataTransfer: { dropEffect: "" } }));
+const dropOn = (target, clientY) => fire("drop", baseEvent(target, { clientY, dataTransfer: { dropEffect: "" } }));
+const dragEnd = () => fire("dragend", baseEvent(column, {}));
+const click = (target) => fire("click", baseEvent(target, {}));
+const pointer = (type, target, extra) =>
+  fire(type, baseEvent(target, { pointerType: "touch", clientX: 60, clientY: 110, cancelable: true, ...extra }));
 
-/** Pick a row up and hover a target, leaving the drag open. */
-function liftOnto(fromLabel, toLabel, clientY = 110) {
-  let nodes = render();
-  start(nodes, fromLabel);
-  nodes = render();
-  if (toLabel !== void 0) {
-    hover(nodes, toLabel, clientY);
-    nodes = render();
-  }
-  return nodes;
-}
-/** Pick a row up, hover a target and drop it there. */
-function dropAt(fromLabel, toLabel, clientY = 110) {
-  const nodes = liftOnto(fromLabel, toLabel, clientY);
-  dropOn(nodes, toLabel, clientY);
-  return render();
-}
-
-/* ---------- assertions ---------- */
 const results = [];
-const check = (name, pass, detail) => results.push({ name, pass, detail });
-const prefs = () => JSON.parse(storage.get("dsh.sidebar.panelPrefs.v1") ?? "null");
+const check = (name, pass, detail) => results.push({ name, pass: pass === true, detail });
 
-let nodes = render();
-let labels = rows(nodes);
+/* ---------- 1. the column is decorated in place ---------- */
+boot();
+check("every row is tagged with its panel id", rows().length === 8, "rows: " + rows().length);
 check(
-  "fresh: all 8 rows, no 更多 while the bucket is empty",
-  labels.length === 8 && !labels.includes("更多") && !labels.includes("收起"),
-  labels.join(" | "),
+  "rows are ranked by the slot order before anything is stored",
+  rankOrder().join(",") === PANELS.map((p) => p.id).join(","),
+  rankOrder().join(","),
+);
+check("an empty bucket renders no 更多 row", more() === null, String(more()));
+check(
+  "rows are grab-enabled in wide mode",
+  rows().every((node) => node.classList.contains("dsh-tidy-grab") && node.draggable === true),
+  "",
+);
+check("no arrangement is stored until the user moves something", stored() === null, String(stored()));
+
+/* ---------- 2. mouse drag reorders and persists ---------- */
+dragStart("skills");
+dragOver(rowOf("plugins"), 105);
+check("hovering the top half of a row draws an edge above it", rowOf("plugins").classList.contains("dsh-tidy-drop-before"), "");
+dropOn(rowOf("plugins"), 105);
+dragEnd();
+check("dropping above a row moves the row there", rankOrder()[0] === "skills", rankOrder().join(","));
+check("the arrangement is stored locally", stored()?.order?.[0] === "skills", JSON.stringify(stored()));
+check("the arrangement is written to the host", posted.length === 1 && posted[0].order[0] === "skills", JSON.stringify(posted));
+
+/* ---------- 3. dropping on 更多 files the row away ---------- */
+dragStart("plugins");
+check("a drag in flight reveals the 更多 drop target", more() !== null, String(more()));
+dragOver(moreRow(), 0);
+check("dragging onto 更多 highlights the whole row", moreRow().classList.contains("dsh-tidy-drop-into"), "");
+dropOn(moreRow(), 0);
+dragEnd();
+check("dropping on 更多 files the row into the bucket", (stored()?.folded ?? []).join(",") === "plugins", JSON.stringify(stored()?.folded));
+check("a filed row is hidden while the bucket is closed", hiddenIds().join(",") === "plugins", hiddenIds().join(","));
+check(
+  "the bucket row is labelled 更多 and reports collapsed",
+  moreRow().getAttribute("aria-label") === "更多" && moreRow().getAttribute("aria-expanded") === "false",
+  moreRow().getAttribute("aria-label"),
 );
 
-/* 更多 appears as a drop target as soon as a row is lifted */
-nodes = liftOnto("技能管理");
-labels = rows(nodes);
-check("lifting a row reveals 更多 as a drop target", labels.length === 9 && labels[8] === "更多", labels.join(" | "));
-endDrag(nodes, "技能管理");
-nodes = render();
-labels = rows(nodes);
-check("ending the drag hides 更多 again", labels.length === 8 && !labels.includes("更多"), labels.join(" | "));
-
-/* drag 技能管理 into the 更多 bucket */
-nodes = liftOnto("技能管理", "更多");
-check("hovering 更多 highlights the bucket", button(nodes, "更多").props.className.includes("panelDropInto"), button(nodes, "更多").props.className);
-nodes = dropAt("技能管理", "更多");
-labels = rows(nodes);
+/* ---------- 4. the newest filed row sits on top of the bucket ---------- */
+dragStart("memory");
+dragOver(moreRow(), 0);
+dropOn(moreRow(), 0);
+dragEnd();
 check(
-  "dropping on 更多 files the row away",
-  labels.length === 8 && !labels.includes("技能管理") && labels[7] === "更多",
-  labels.join(" | "),
-);
-check("the drop does not also toggle the bucket", !labels.includes("收起"), labels.join(" | "));
-check("更多 never shows a count", !texts(nodes, "更多").some((t) => /^\d+$/.test(t)), texts(nodes, "更多").join(","));
-check("folded state persisted", JSON.stringify(prefs()?.folded) === JSON.stringify(["skills"]), JSON.stringify(prefs()));
-
-/* a second row joins the bucket */
-nodes = dropAt("记忆系统", "更多");
-labels = rows(nodes);
-check("a second row also files away", labels.length === 7 && !labels.includes("记忆系统"), labels.join(" | "));
-
-/* expand the bucket: filed rows collect at the bottom, newest on top */
-button(nodes, "更多").props.onClick();
-nodes = render();
-labels = rows(nodes);
-check(
-  "opening 更多 lists the bucket in place",
-  labels.length === 9 && labels[8] === "收起" && labels.includes("技能管理") && labels.includes("记忆系统"),
-  labels.join(" | "),
-);
-check("the bucket keeps its own order, newest first", labels.indexOf("记忆系统") < labels.indexOf("技能管理"), labels.join(" | "));
-check(
-  "the bucket sits below the ordinary rows",
-  labels[labels.length - 3] === "记忆系统" && labels[labels.length - 2] === "技能管理",
-  labels.join(" | "),
+  "the newest filed row goes to the top of the bucket",
+  (stored()?.folded ?? []).join(",") === "memory,plugins",
+  JSON.stringify(stored()?.folded),
 );
 
-/* drag a filed row back out onto an ordinary row */
-nodes = dropAt("技能管理", "插件", 90);
-labels = rows(nodes);
-check("dragging a filed row out restores it at the top", labels[0] === "技能管理", labels.join(" | "));
-check("the row left the bucket", JSON.stringify(prefs()?.folded) === JSON.stringify(["memory"]), JSON.stringify(prefs()));
-check("order persisted", prefs()?.order?.[0] === "skills", JSON.stringify(prefs()?.order));
-
-/* reorder two ordinary rows */
-nodes = dropAt("Purge", "插件市场", 110);
-labels = rows(nodes);
-check("ordinary rows reorder", labels.indexOf("Purge") < labels.indexOf("插件市场"), labels.join(" | "));
-
-/* collapse the bucket */
-button(nodes, "收起").props.onClick();
-nodes = render();
-labels = rows(nodes);
-check(
-  "closing 更多 hides the filed row again",
-  labels.length === 8 && labels[7] === "更多" && !labels.includes("记忆系统") && labels[0] === "技能管理",
-  labels.join(" | "),
-);
-
-/* a row inside the bucket shows the same edge line as ordinary rows */
-button(nodes, "更多").props.onClick();
-nodes = render();
-nodes = liftOnto("上下文洞察", "记忆系统", 110);
-const foldedCls = button(nodes, "记忆系统").props.className;
-check(
-  "a row inside 更多 shows the same edge line as outside",
-  foldedCls.includes("panelDropBefore") && !foldedCls.includes("panelDropInto"),
-  foldedCls,
-);
-const plainCls = button(nodes, "插件").props.className;
-check("an ordinary row shows the edge line too", plainCls.includes("panelDraggable"), plainCls);
-nodes = dropAt("上下文洞察", "记忆系统", 110);
-labels = rows(nodes);
-check(
-  "dropping inside the bucket places the row on the marked side",
-  labels[labels.length - 3] === "上下文洞察" && labels[labels.length - 2] === "记忆系统",
-  labels.join(" | "),
-);
-check(
-  "both rows are in the bucket",
-  JSON.stringify(prefs()?.folded) === JSON.stringify(["context-insight", "memory"]),
-  JSON.stringify(prefs()?.folded),
-);
-
-/* emptying the bucket removes 更多 again */
-for (const label of ["上下文洞察", "记忆系统"]) {
-  nodes = dropAt(label, "插件", 90);
-}
-labels = rows(nodes);
-check("emptying the bucket removes 更多", labels.length === 8 && !labels.includes("更多"), labels.join(" | "));
-
-/* rail mode keeps every icon and drops the bucket */
-nodes = remount({ collapsed: true });
-labels = rows(nodes);
-check("rail shows all 8, no 更多", labels.length === 8 && !labels.includes("更多"), labels.join(" | "));
-
-/* ---------- touch gestures: the phone path, mouse untouched ---------- */
-const tick = () => new Promise((resolve) => setTimeout(resolve, 340));
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-/* Mount asks once immediately; give the mocked round trip a few turns to land. */
-const settleFallback = async () => {
-  for (let i = 0; i < 6; i += 1) await Promise.resolve();
-  await new Promise((resolve) => setImmediate(resolve));
-  for (let i = 0; i < 6; i += 1) await Promise.resolve();
-  await new Promise((resolve) => setImmediate(resolve));
-};
-const press = (nodes, label, pointerType) =>
-  button(nodes, label).props.onPointerDown({ pointerType, clientX: 60, clientY: 120 });
-const nudge = (nodes, label, x, y) =>
-  button(nodes, label).props.onPointerMove({ pointerType: "touch", clientX: x, clientY: y });
-
-nodes = remount({ collapsed: false });
-press(nodes, "插件", "mouse");
+/* ---------- 5. the bucket opens and closes ---------- */
 await tick();
-nodes = render();
-labels = rows(nodes);
-check("a mouse press never starts a touch drag", labels.length === 8 && !labels.includes("更多"), labels.join(" | "));
+advance(600);
+click(moreRow());
+check("clicking 更多 opens the bucket", stored()?.open === true, JSON.stringify(stored()));
+check("opening the bucket reveals the filed rows", hiddenIds().length === 0, hiddenIds().join(","));
+check("an open bucket is labelled 收起", moreRow().getAttribute("aria-label") === "收起", moreRow().getAttribute("aria-label"));
+check("an open bucket turns its chevron around", moreRow().classList.contains("dsh-tidy-more-open"), "");
+click(moreRow());
+check(
+  "clicking 收起 closes the bucket",
+  stored()?.open === false && hiddenIds().length === 2,
+  String(stored()?.open) + " hidden: " + hiddenIds().join(","),
+);
 
-nodes = render();
-press(nodes, "插件", "mouse");
-nudge(nodes, "插件", 200, 400);
+/* ---------- 6. a drop does not also click the row it landed on ---------- */
+dragStart("skills");
+dragOver(rowOf("purge"), 0);
+dropOn(rowOf("purge"), 0);
+dragEnd();
+const openBefore = stored()?.open;
+click(moreRow());
+check("the click that follows a drop is swallowed", stored()?.open === openBefore, String(stored()?.open));
+
+/* ---------- 7. dragging a filed row out restores it ---------- */
 await tick();
-nodes = render();
-labels = rows(nodes);
-check("moving the mouse never starts a touch drag either", labels.length === 8, labels.join(" | "));
+dragStart("memory");
+dragOver(rowOf("purge"), 105);
+dropOn(rowOf("purge"), 105);
+dragEnd();
+check(
+  "dragging a filed row out empties it from the bucket",
+  (stored()?.folded ?? []).join(",") === "plugins",
+  JSON.stringify(stored()?.folded),
+);
+check("the restored row is visible again", hiddenIds().join(",") === "plugins", hiddenIds().join(","));
+check("the restored row lands where it was dropped", rankOrder().indexOf("memory") === rankOrder().indexOf("purge") - 1, rankOrder().join(","));
 
-nodes = render();
-press(nodes, "记忆系统", "touch");
+/* ---------- 8. a stored arrangement is applied on the next boot ---------- */
+boot({ prefs: { order: ["skills", "memory"], folded: ["purge"], open: false } });
+check("a stored arrangement ranks the rows", rankOrder().slice(0, 2).join(",") === "skills,memory", rankOrder().join(","));
+check("a stored bucket hides its rows", hiddenIds().join(",") === "purge", hiddenIds().join(","));
+
+/* ---------- 8b. a folded id from another profile keeps no empty bucket ---------- */
+boot({ prefs: { order: [], folded: ["ghost-panel"], open: false } });
+check("a folded id that is not on screen hides nothing", hiddenIds().length === 0, hiddenIds().join(","));
+check("a folded id that is not on screen draws no 更多 row", more() === null, String(more()));
+
+/* ---------- 9. the host arrangement wins when the watch wakes ---------- */
+boot();
 await tick();
-nodes = render();
-labels = rows(nodes);
-check(
-  "a long press on a row arms the touch drag and reveals 更多",
-  labels.length === 9 && labels[8] === "更多",
-  labels.join(" | "),
-);
-
-hitRow = { id: "context-insight", top: 100, height: 36 };
-emit("touchmove", { cancelable: true, preventDefault() {}, touches: [{ clientX: 60, clientY: 110 }] });
-nodes = render();
-const touchCls = button(nodes, "上下文洞察").props.className;
-check("the row under the finger shows the same edge line", touchCls.includes("panelDropBefore"), touchCls);
-emit("touchend", {});
-await new Promise((resolve) => setImmediate(resolve));
-nodes = render();
-labels = rows(nodes);
-check(
-  "dropping by touch reorders the rows",
-  labels[1] === "记忆系统" && labels[2] === "上下文洞察",
-  labels.join(" | "),
-);
-check(
-  "the touch drop is written to the host",
-  posted.length > 0 && posted[posted.length - 1].order[1] === "memory",
-  JSON.stringify(posted[posted.length - 1] ?? null),
-);
-
-button(nodes, "记忆系统").props.onClick();
-check("the click after a touch drop is swallowed", selected.length === 0, JSON.stringify(selected));
-
-/* ---------- the host holds the arrangement both clients read ---------- */
-/* This block covers the fallback path: the host has no watch route. */
-watchSupported = false;
-storage.clear();
-hitRow = null;
-setRemote({ order: ["skills", "plugins"], folded: ["purge"], open: false });
-nodes = remount({ collapsed: false });
-await settleFallback();
-nodes = render();
-labels = rows(nodes);
-check(
-  "the arrangement stored on the host wins on mount",
-  labels[0] === "技能管理" && labels[1] === "插件",
-  labels.join(" | "),
-);
-
-/* a fresh install with an empty host must push what the desktop already had */
-storage.clear();
-setRemote({ order: [], folded: [], open: false });
-storage.set("dsh.sidebar.panelPrefs.v1", JSON.stringify({ order: ["memory", "plugins"], folded: [], open: false }));
-posted.length = 0;
-nodes = remount({ collapsed: false });
-await settleFallback();
-check(
-  "a local arrangement is uploaded when the host has none yet",
-  posted.length === 1 && posted[0].order[0] === "memory",
-  JSON.stringify(posted),
-);
-
-/* an older Host without the route must not disturb the local copy */
-storage.clear();
-storage.set("dsh.sidebar.panelPrefs.v1", JSON.stringify({ order: ["memory", "plugins"], folded: [], open: false }));
-remoteState = null;
-posted.length = 0;
-nodes = remount({ collapsed: false });
-await settleFallback();
-nodes = render();
-labels = rows(nodes);
-check(
-  "an unreachable host route leaves the local arrangement alone",
-  labels[0] === "记忆系统" && posted.length === 0,
-  labels.join(" | ") + " posted=" + posted.length,
-);
-
-/* the phone reorders while the page sits there: the fallback has to notice by itself */
-storage.clear();
-hitRow = null;
-setRemote({ order: ["plugins", "purge", "memory"], folded: [], open: false });
-nodes = remount({ collapsed: false });
-await settleFallback();
-nodes = render();
-check("both devices start from the shared arrangement", rows(nodes)[0] === "插件", rows(nodes).join(" | "));
-
-setRemote({ order: ["memory", "skills", "plugins"], folded: [], open: false });
-await sleep(2800);
-nodes = render();
-labels = rows(nodes);
-check(
-  "a change made on the other device is adopted without a reload",
-  labels[0] === "记忆系统" && labels[1] === "技能管理",
-  labels.join(" | "),
-);
-
-/* a hidden page must not keep asking */
-documentStub.hidden = true;
-setRemote({ order: ["purge", "memory", "skills"], folded: [], open: false });
-await sleep(2800);
-nodes = render();
-labels = rows(nodes);
-check("a hidden page skips the ask", labels[0] === "记忆系统", labels.join(" | "));
-
-documentStub.hidden = false;
-documentStub.emitDoc("visibilitychange");
-await settleFallback();
-nodes = render();
-labels = rows(nodes);
-check("coming back to the page syncs at once", labels[0] === "Purge", labels.join(" | "));
-
-/* a local drag must win over an ask that was already in flight */
-storage.clear();
-posted.length = 0;
-setRemote({ order: ["plugins", "purge", "memory"], folded: [], open: false });
-nodes = remount({ collapsed: false });
-await settleFallback();
-nodes = render();
-press(nodes, "记忆系统", "touch");
-await tick();
-nodes = render();
-hitRow = { id: "plugins", top: 100, height: 36 };
-emit("touchmove", { cancelable: true, preventDefault() {}, touches: [{ clientX: 60, clientY: 110 }] });
-emit("touchend", {});
-await settleFallback();
-nodes = render();
-const afterDrop = rows(nodes).join(" | ");
-/* the host still holds the pre-drag order here, so a naive ask would undo the drop */
-await sleep(400);
-nodes = render();
-labels = rows(nodes);
-check("an ask right after a local drop never undoes it", labels.join(" | ") === afterDrop, afterDrop + "  ->  " + labels.join(" | "));
-
-/* ---------- the held watch makes a change arrive without asking ---------- */
-const drain = async () => {
-  for (let i = 0; i < 8; i += 1) {
-    await Promise.resolve();
-    await new Promise((resolve) => setImmediate(resolve));
-  }
-};
-
-storage.clear();
-documentStub.hidden = false;
-documentStub.focused = true;
-hitRow = null;
-posted.length = 0;
 watchSupported = true;
-setRemote({ order: ["plugins", "purge", "memory"], folded: [], open: false });
-nodes = remount({ collapsed: false });
-await drain();
-nodes = render();
-labels = rows(nodes);
-check("the held watch delivers the shared arrangement", labels[0] === "插件" && labels[1] === "Purge", labels.join(" | "));
-
-const watchesBefore = watchRequests;
-setRemote({ order: ["memory", "skills", "plugins"], folded: [], open: false });
-await drain();
-nodes = render();
-labels = rows(nodes);
-check(
-  "a change on the other device arrives while the page just waits",
-  labels[0] === "记忆系统" && labels[1] === "技能管理",
-  labels.join(" | "),
-);
-
-/* the woken watch already carried the arrangement, so no follow-up read happens */
-const readsBefore = prefsReads;
-setRemote({ order: ["skills", "memory", "plugins"], folded: [], open: false });
-await drain();
-nodes = render();
-labels = rows(nodes);
-check(
-  "a woken watch adopts its payload without a follow-up read",
-  labels[0] === "技能管理" && prefsReads === readsBefore,
-  labels.join(" | ") + "  reads: " + (prefsReads - readsBefore),
-);
-
-/* a held connection is one request, not a stream of them */
-check(
-  "watching costs one held request, not a polling loop",
-  watchRequests - watchesBefore <= 2,
-  "watch requests since the change: " + (watchRequests - watchesBefore),
-);
-
-/* a local drag still wins over a stale held reply */
-posted.length = 0;
-setRemote({ order: ["plugins", "purge", "memory"], folded: [], open: false });
-await drain();
-nodes = render();
-press(nodes, "记忆系统", "touch");
+setRemote({ order: ["memory", "skills"], folded: [], open: false });
+flushRetry();
 await tick();
-nodes = render();
-hitRow = { id: "plugins", top: 100, height: 36 };
-emit("touchmove", { cancelable: true, preventDefault() {}, touches: [{ clientX: 60, clientY: 110 }] });
-emit("touchend", {});
-await new Promise((resolve) => setImmediate(resolve));
-nodes = render();
-const heldDrop = labels = rows(nodes);
-await drain();
-nodes = render();
 check(
-  "a stale held reply never undoes a local drop",
-  rows(nodes).join(" | ") === heldDrop.join(" | "),
-  heldDrop.join(" | ") + "  ->  " + rows(nodes).join(" | "),
+  "the host arrangement is adopted when the watch wakes",
+  rankOrder().slice(0, 2).join(",") === "memory,skills",
+  rankOrder().join(","),
 );
+check("adopting a host arrangement costs no extra read", prefsReads === 0, "reads: " + prefsReads + " :: " + fetchLog.join(" | "));
+
+/* ---------- 10. a blank host receives the local arrangement ---------- */
+boot();
+dragStart("purge");
+dragOver(rowOf("plugins"), 105);
+dropOn(rowOf("plugins"), 105);
+dragEnd();
+const localOrder = stored()?.order ?? [];
+posted.length = 0;
+remoteState = { order: [], folded: [], open: false };
+watchSupported = true;
+flushRetry();
+await tick();
+check(
+  "a blank host is given the local arrangement",
+  posted.some((body) => (body.order ?? []).join(",") === localOrder.join(",")),
+  JSON.stringify(posted.map((body) => body.order)),
+);
+
+/* ---------- 11. a host without the route leaves the arrangement alone ---------- */
+boot();
+dragStart("purge");
+dragOver(rowOf("plugins"), 105);
+dropOn(rowOf("plugins"), 105);
+dragEnd();
+const offlineOrder = rankOrder().join(",");
+flushRetry();
+await tick();
+check("an absent host route leaves the local arrangement alone", rankOrder().join(",") === offlineOrder, rankOrder().join(","));
+
+/* ---------- 12. long press drags with a finger ---------- */
+boot();
+pointer("pointerdown", rowOf("memory"));
+flushShort();
+check("a long press alone changes nothing", stored() === null, JSON.stringify(stored()));
+doc.setHit(rowOf("plugins"));
+pointer("pointermove", rowOf("memory"), { clientX: 60, clientY: 108 });
+pointer("pointerup", rowOf("memory"));
+await tick();
+check("a long press then a lift onto a row reorders", rankOrder()[0] === "memory", rankOrder().join(","));
+check("the finger drop is written to the host", posted.some((body) => body.order[0] === "memory"), JSON.stringify(posted.map((b) => b.order[0])));
+
+/* ---------- 13. a finger that scrolls never starts a drag ---------- */
+boot();
+pointer("pointerdown", rowOf("memory"));
+pointer("pointermove", rowOf("memory"), { clientX: 60, clientY: 260 });
+flushShort();
+doc.setHit(rowOf("plugins"));
+pointer("pointermove", rowOf("memory"), { clientX: 60, clientY: 262 });
+pointer("pointerup", rowOf("memory"));
+await tick();
+check("a scroll before the hold cancels the gesture", stored() === null, JSON.stringify(stored()));
+
+/* ---------- 14. the collapsed rail keeps every row and no bucket ---------- */
+boot({ wide: false });
+check("the rail keeps every row visible", rows().length === 8 && hiddenIds().length === 0, "rows: " + rows().length);
+check("the rail offers no 更多 row", more() === null, String(more()));
+check("the rail drops the grab affordance", rows().every((node) => !node.classList.contains("dsh-tidy-grab")), "");
+
+/* ---------- 15. a reload of the column is re-decorated ---------- */
+boot();
+column.remove();
+column = buildColumn();
+doc.documentElement.appendChild(column);
+flushIntervals();
+check("a rebuilt column is decorated again", rows().length === 8, "rows: " + rows().length);
+doc.emit("visibilitychange");
+flushIntervals();
+check("a visibility change re-scans without a reload", rows().length === 8, "rows: " + rows().length);
+check("the page still talks to the host after a re-scan", watchRequests >= 1, String(watchRequests));
 
 for (const r of results) console.log((r.pass ? "PASS " : "FAIL ") + r.name + "  ->  " + r.detail);
 const failed = results.filter((r) => !r.pass);
 console.log(failed.length === 0 ? "\nALL PASS (" + results.length + ")" : "\nFAILED " + failed.length);
+if (failed.length !== 0) process.exitCode = 1;

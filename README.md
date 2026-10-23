@@ -27,7 +27,7 @@ dsh plugin --profile desktop add file:/path/to/dsh-tidy-sidebar
 
 Swap `desktop` for whatever profile you boot (`web`, `tui`, …).
 
-Then **restart DSH** — the host half of a plugin is loaded at boot (only the browser bundle hot-reloads).
+Then **restart DSH** — the host half of a plugin is loaded at boot (only the browser bundle hot-reloads). An *update* through the plugin market is hot-mounted instead, so it only needs a page refresh.
 
 ## Updating
 
@@ -44,19 +44,19 @@ npm run release -- 0.2.0 # explicit version
 dsh plugin --profile desktop remove dsh-tidy-sidebar
 ```
 
-The built-in sidebar row is re-enabled automatically, because this package's patch layer disappears with it.
+The built-in column keeps running the whole time — this plugin only decorates it — so removing the plugin leaves you with the plain sidebar and nothing to repair.
 
 ## Compatibility
 
-The plugin ships a build of the sidebar column taken from DSH `0.2.1-rc.2`, with the arrangement logic added and nothing else changed. A DSH release that changes the sidebar's internal slot or prop contracts may need a matching build of this plugin — if the column ever looks wrong after an update, remove the plugin and the built-in column comes back.
+The plugin does not build a column of its own: it finds the one the built-in sidebar renders and decorates it in place. Rows are matched by the stable tail of their css-module class names (`panelList`, `panelRow`, `panelTitle`, `panelGlyph`), and ordering uses flex `order` plus `display: none` for filed rows, so no DOM node is ever moved and React never has to know. If a DSH release renames those classes the decoration simply does not attach and you get the ordinary sidebar — nothing breaks, nothing to uninstall.
 
 ## How it works
 
 | Piece | File | Role |
 | --- | --- | --- |
 | Host half | `lib/index.js` | Two routes under `/tidy-sidebar`: `prefs` (GET/POST the arrangement) and `watch` (a suspended GET that answers when the arrangement changes). Writes go through a temp file and `rename`, so a half-written file is never read. |
-| Browser half | `lib/client.js` | The sidebar column: same markup as the built-in one, plus pointer/hover drag handling, the 更多 bucket, and the sync loop. |
-| Patch layer | `cordis.patch.yml` | Switches the built-in `ui-sidebar` row off and mounts this one. |
+| Browser half | `lib/client.js` | The decorator: tags each row with its panel id, applies the arrangement, draws the 更多 row, and owns the drag, touch and sync behaviour. |
+| Patch layer | `cordis.patch.yml` | A plain `insert` of this package. The built-in `ui-sidebar` row stays enabled, which is what keeps other plugins' sidebar rows — the market's, for one — alive across a reload of this bundle. |
 
 The arrangement is `{"order": [...ids], "folded": [...ids], "open": false}` — the row order, the rows inside 更多, and whether the bucket is open. Unknown ids are ignored, so a plugin you uninstall simply drops out of the arrangement.
 
