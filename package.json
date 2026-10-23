@@ -59,6 +59,7 @@
   },
   "icon": "./icon.svg",
   "scripts": {
-    "test": "node test/render.test.mjs && node test/host.test.mjs"
+    "test": "node test/render.test.mjs && node test/host.test.mjs",
+    "release": "node scripts/release.mjs"
   }
 }
