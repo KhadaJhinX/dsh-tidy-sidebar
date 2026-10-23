@@ -29,14 +29,12 @@ dsh plugin --profile desktop add file:/path/to/dsh-tidy-sidebar
 
 ## 更新
 
-插件市场比的是**仓库里 `package.json` 的版本号**和已装版本，所以每次发版都要带一次版本号变更。一条命令搞定：
+在非 GitHub 主机上用 `git+https://` 安装时，插件市场比的是 profile 锁文件里记录的**提交**与远端 `HEAD`，所以往 `master` 推任何一次都会显示为可更新（它缓存 30 分钟）。真正触发更新的是提交差异，不是版本号——但版本号该改还是改，发布记录才读得懂，registry 与 GitHub 安装也比它，所以一条命令做完整套：
 
 ```bash
 npm run release          # 0.1.1 -> 0.1.2：改版本、跑测试、提交、打 tag、推送
 npm run release -- 0.2.0 # 指定版本号
 ```
-
-之后插件市场的更新行就会出现（它缓存 30 分钟），点更新即拉取新的 HEAD。
 
 ## 卸载
 

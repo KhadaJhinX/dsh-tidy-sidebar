@@ -31,14 +31,12 @@ Then **restart DSH** — the host half of a plugin is loaded at boot (only the b
 
 ## Updating
 
-The plugin market compares **the repository's `package.json` version** with the installed one, so every release has to carry a version bump. One command does all of it:
+For a `git+https://` install on a non-GitHub host the market compares the **commit** recorded in the profile lockfile against the remote `HEAD`, so any push to `master` shows up as an update (its cache is 30 minutes). The version number is not what triggers it — but bumping it keeps releases readable and is what a registry or GitHub install compares, so one command does the whole ritual:
 
 ```bash
 npm run release          # 0.1.1 -> 0.1.2: bump, run the tests, commit, tag, push
 npm run release -- 0.2.0 # explicit version
 ```
-
-Then the market's update row picks it up (its cache is 30 minutes) and reinstalling pulls the new HEAD.
 
 ## Uninstall
 
