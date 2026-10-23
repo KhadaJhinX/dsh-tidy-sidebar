@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.7 — 2026-10-23
+
+- Drops the locale files: nothing read them, and their text described the built-in sidebar rather than this plugin. The package now ships only the host half, the browser half, the patch, the icon and the docs.
+
 ## 0.1.6 — 2026-10-23
 
 - Two audit trims and a docs correction: the empty-bucket path recorded what it drew instead of clearing the signature, so the 400ms re-scan stops redrawing a settled column, and apply is the decoration function rather than a wrapper. README now states that updating *to* 0.1.5 is the one update that still needs a restart.
