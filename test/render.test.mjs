@@ -354,11 +354,14 @@ function boot({ wide = true, prefs = null, anchor = false } = {}) {
   const html = new El("html");
   const head = new El("head");
   html.appendChild(head);
+  const body = new El("body");
+  html.appendChild(body);
   let hitElement = null;
   doc = {
     baseURI: "http://test.local/",
     hidden: false,
     head,
+    body,
     documentElement: html,
     createElement: (tag) => new El(tag),
     createElementNS: (_ns, tag) => new El(tag),
@@ -432,6 +435,21 @@ const moreFace = () => {
   return node.matches?.('[class*="panelRow"]') === true ? node : node.querySelector('[class*="panelRow"]') ?? node;
 };
 const ownRows = () => column.children.filter((node) => node.hasAttribute("data-tidy-own"));
+/** The dropdown 更多 opens, and the rows it holds, newest first. */
+const menu = () => column.querySelector("[data-tidy-panel]");
+const menuRows = () =>
+  (menu()?.children ?? [])
+    .filter((node) => node.hasAttribute("data-tidy-id"))
+    .slice()
+    .sort((a, b) => Number(a.style.order) - Number(b.style.order));
+/** The update notice, which lives on the body so retiring never has to find it. */
+const notice = () => doc.body.querySelector("[data-tidy-notice]");
+const noticeAction = () => notice()?.querySelector('[class*="notice-action"]') ?? null;
+const noticeClose = () => notice()?.querySelector('[class*="notice-close"]') ?? null;
+const noticeCount = () => doc.body.children.filter((node) => node.hasAttribute("data-tidy-notice")).length;
+const fireOn = (node, type, event) => {
+  for (const fn of node.listeners.get(type) ?? []) fn(event ?? baseEvent(node, {}));
+};
 const dragStartNode = (node) =>
   fire("dragstart", baseEvent(node, { dataTransfer: { setData() {}, effectAllowed: "", dropEffect: "" } }));
 const fire = (type, event) => {
@@ -508,24 +526,34 @@ check(
   JSON.stringify(stored()?.folded),
 );
 
-/* ---------- 5. the bucket opens and closes ---------- */
+/* ---------- 5. 更多 opens a dropdown instead of pushing the list ---------- */
 await tick();
 advance(600);
 click(moreRow());
-check("clicking 更多 opens the bucket", stored()?.open === true, JSON.stringify(stored()));
-check("opening the bucket reveals the filed rows", hiddenIds().length === 0, hiddenIds().join(","));
-check("an open bucket is labelled 收起", moreRow().getAttribute("aria-label") === "收起", moreRow().getAttribute("aria-label"));
-check("an open bucket turns its chevron around", moreRow().classList.contains("dsh-tidy-more-open"), "");
+check("clicking 更多 opens the dropdown", stored()?.open === true, JSON.stringify(stored()));
 check(
-  "an open bucket lists its rows newest first, after the ordinary rows",
-  rankOrder().slice(-2).join(",") === "memory,plugins",
-  rankOrder().join(","),
+  "the filed rows stay out of the column",
+  hiddenIds().slice().sort().join(",") === "memory,plugins",
+  hiddenIds().join(","),
 );
+check(
+  "the dropdown lists the filed rows newest first",
+  menuRows().map((node) => node.getAttribute("data-tidy-id")).join(",") === "memory,plugins",
+  String(menu() !== null),
+);
+check(
+  "the dropdown rows are draggable like any other row",
+  menuRows().length === 2 && menuRows().every((node) => node.draggable === true && node.classList.contains("dsh-tidy-grab")),
+  String(menuRows().length),
+);
+check("the 更多 row keeps its label while open", moreRow().getAttribute("aria-label") === "更多", moreRow().getAttribute("aria-label"));
+check("the 更多 row reports expanded", moreRow().getAttribute("aria-expanded") === "true", String(moreRow().getAttribute("aria-expanded")));
+check("the 更多 row turns its chevron around", moreRow().classList.contains("dsh-tidy-more-open"), "");
 click(moreRow());
 check(
-  "clicking 收起 closes the bucket",
-  stored()?.open === false && hiddenIds().length === 2,
-  String(stored()?.open) + " hidden: " + hiddenIds().join(","),
+  "clicking 更多 again closes the dropdown",
+  stored()?.open === false && menu() === null,
+  String(stored()?.open) + " menu: " + String(menu()),
 );
 
 /* ---------- 6. a drop does not also click the row it landed on ---------- */
@@ -645,37 +673,40 @@ flushIntervals();
 check("a visibility change re-scans without a reload", rows().length === 8, "rows: " + rows().length);
 check("the page still talks to the host after a re-scan", watchRequests >= 1, String(watchRequests));
 
-/* ---------- 16. a newer installed build reloads the page once ---------- */
+/* ---------- 16. a newer installed build offers a refresh, never takes it ---------- */
 boot();
 await tick();
 watchSupported = true;
 setRemote({ order: [], folded: [], open: false });
 flushRetry();
 await tick();
-check("the first answer only records the build", reloads.length === 0, "reloads: " + reloads.length);
+check("the first answer only records the build", notice() === null, String(notice()));
 buildState = "build-2";
 bumpWatches();
 await tick();
-check("a newer build on the host reloads the page", reloads.length === 1, "reloads: " + reloads.length);
-check("the reload is asked for the newer build", reloads[0] === "build-2", String(reloads[0]));
+check("a newer build on the host offers a notice", notice() !== null, String(notice()));
+check("the notice offers a refresh button", noticeAction()?.textContent === "刷新", String(noticeAction()?.textContent));
+check("the notice never reloads the page on its own", reloads.length === 0, "reloads: " + reloads.length);
 buildState = "build-3";
 bumpWatches();
 await tick();
-check("a second new build does reload as well", reloads.length === 2, "reloads: " + reloads.length);
+check("a second new build keeps a single notice", noticeCount() === 1, "notices: " + noticeCount());
+fireOn(noticeAction(), "click");
+check("clicking the notice's button reloads the page", reloads.length === 1, "reloads: " + reloads.length);
 
-/* The guard is per tab, so a page that survives its own reload cannot loop. */
+/* A page that comes back with the newer build still installed shows nothing. */
 boot();
 await tick();
 watchSupported = true;
 setRemote({ order: [], folded: [], open: false });
 flushRetry();
 await tick();
-check("a fresh page starts with no reload", reloads.length === 0, "reloads: " + reloads.length);
-session.set("dsh-tidy-sidebar:reloaded-for", "build-2");
-buildState = "build-2";
+check("a fresh page starts with no notice", notice() === null, String(notice()));
+buildState = "build-4";
 bumpWatches();
 await tick();
-check("a build already reloaded for is not asked for twice", reloads.length === 0, "reloads: " + reloads.length);
+fireOn(noticeClose(), "click");
+check("the notice can be dismissed", notice() === null, String(notice()));
 
 /* ---------- 17. a disabled plugin retires its decoration ---------- */
 boot();
@@ -723,8 +754,13 @@ check("更多 stays under the rows it does not hold", Number(more().style.order)
 advance(600);
 click(anchorEl());
 check("clicking the adopted 更多 opens the bucket instead of the column's menu", stored()?.open === true, JSON.stringify(stored()));
-check("the adopted 更多 says 收起 once it is open", moreFace().getAttribute("aria-label") === "收起", String(moreFace().getAttribute("aria-label")));
-check("an open bucket still keeps 更多 last", Number(more().style.order) > Number(rowOf("memory").style.order), String(more().style.order));
+check("the adopted 更多 keeps its label while open", moreFace().getAttribute("aria-label") === "更多", String(moreFace().getAttribute("aria-label")));
+check("the adopted 更多 still closes the list", Number(more().style.order) > topOrder(), String(more().style.order));
+check(
+  "the dropdown sits under the adopted 更多",
+  menuRows().map((node) => node.getAttribute("data-tidy-id")).join(",") === "memory",
+  String(menuRows().length),
+);
 check("the column's own anchor is left in place", anchorEl() !== null, String(anchorEl() !== null));
 watchSupported = false;
 remoteState = null;
@@ -744,8 +780,13 @@ dropOn(rowOf("skills"), 385);
 check("dragging the 更多 row moves nothing", stored() === null, JSON.stringify(stored()));
 
 boot({ anchor: true, prefs: { order: [], folded: ["memory", "purge"], open: true } });
-check("a stored bucket never sits above a row", more().style.order === "8", String(more().style.order));
-check("every filed row stays above 更多", ["memory", "purge"].every((id) => Number(rowOf(id).style.order) < Number(more().style.order)), rows().map((row) => row.style.order).join(","));
+check("更多 closes the list", more().style.order === "8", String(more().style.order));
+check("a filed row leaves the column", hiddenIds().slice().sort().join(",") === "memory,purge", hiddenIds().join(","));
+check(
+  "the dropdown holds every filed row",
+  menuRows().map((node) => node.getAttribute("data-tidy-id")).join(",") === "memory,purge",
+  String(menuRows().length),
+);
 
 for (const r of results) console.log((r.pass ? "PASS " : "FAIL ") + r.name + "  ->  " + r.detail);
 const failed = results.filter((r) => !r.pass);

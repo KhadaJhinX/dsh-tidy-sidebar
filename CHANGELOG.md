@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.2 — 2026-10-24
+
+- The 更多 bucket is now a dropdown that opens under its row, and the rows inside it can be dragged and reordered like ordinary ones. A newer build of the browser bundle now raises a notice with a 刷新 button instead of reloading the page by itself.
+
 ## 0.2.1 — 2026-10-24
 
 - 更多 is a drop target only and always sits last, so a row it holds never ends up below it.
