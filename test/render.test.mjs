@@ -111,7 +111,19 @@ class El {
     this.children = [];
     this.parent = null;
     this.attrs = new Map();
-    this.dataset = {};
+    /* dataset writes through to data-* attributes, like a browser, so the bundle's own
+       dedupe query and this file's assertions can see what it set. */
+    const el = this;
+    this.dataset = new Proxy({}, {
+      get(target, prop) {
+        return target[prop];
+      },
+      set(target, prop, value) {
+        target[prop] = String(value);
+        el.attrs.set("data-" + String(prop).replace(/[A-Z]/g, (c) => "-" + c.toLowerCase()), String(value));
+        return true;
+      }
+    });
     this.listeners = new Map();
     this.textContent = "";
     this.rect = { top: 0, height: 36 };
@@ -631,6 +643,34 @@ buildState = "build-2";
 bumpWatches();
 await tick();
 check("a build already reloaded for is not asked for twice", reloads.length === 0, "reloads: " + reloads.length);
+
+/* ---------- 17. a disabled plugin retires its decoration ---------- */
+boot();
+await tick();
+watchSupported = true;
+setRemote({ order: [], folded: ["memory"], open: false });
+flushRetry();
+await tick();
+const filedRow = () => rows().find((row) => row.getAttribute("data-tidy-id") === "memory");
+const ourStyle = () => doc.querySelector('style[data-plugin-css="dsh-tidy-sidebar/SidebarEnhance.module.css"]');
+/* Retiring strips data-tidy-id, so keep the node itself for the assertions after it. */
+const filedNode = filedRow();
+check("a filed row keeps the bucket alive", more() !== null, String(more() !== null));
+check("the filed row is hidden while the bucket is closed", filedNode.style.display === "none", String(filedNode.style.display));
+check("the decoration injected its stylesheet", ourStyle() !== null, String(ourStyle() !== null));
+
+/* The Host half goes away: the held watch wakes once, then the route answers 404 twice. */
+watchSupported = false;
+remoteState = null;
+bumpWatches();
+await tick();
+await tick();
+flushRetry();
+await tick();
+check("a missing host route removes the 更多 row", more() === null, String(more() !== null));
+check("a missing host route brings the filed row back", filedNode.style.display === "", String(filedNode.style.display));
+check("a missing host route clears the row order", rows().every((row) => (row.style.order ?? "") === ""), rows().map((row) => row.style.order).join(","));
+check("a missing host route drops the injected stylesheet", ourStyle() === null, String(ourStyle() !== null));
 
 for (const r of results) console.log((r.pass ? "PASS " : "FAIL ") + r.name + "  ->  " + r.detail);
 const failed = results.filter((r) => !r.pass);

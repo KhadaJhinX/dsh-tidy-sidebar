@@ -44,6 +44,8 @@ dsh plugin --profile desktop remove dsh-tidy-sidebar
 
 自带侧栏全程都在运行——本插件只是给它加装饰——所以卸载后就是干净的原始侧栏，没有需要修复的东西。
 
+在插件市场里**停用**也一样：宿主半边的路由一消失，装饰层几秒内自己撤掉（清掉行上的 `order`、`display`、拖拽属性和注入的样式表），不用重启、也不用刷新页面。如果停用后侧栏没变，说明停用没有真正落盘，去「插件市场 → 已安装」重新点一次，或看 `.dsh-market/state.json` 的 `disabled` 里有没有它。
+
 ## 兼容性
 
 本插件不自己构建侧栏，而是找到自带侧栏已经渲染的那一列，就地加装饰。行的识别靠 css-module 类名里稳定的后半段（`panelList`、`panelRow`、`panelTitle`、`panelGlyph`），排序用 flex `order`、收起用 `display: none`，所以既不动 DOM 节点，也不用让 React 知道。万一某个 DSH 版本把这些类名改了，装饰会直接不生效，你得到的就是普通侧栏——不会坏，也不用卸载。

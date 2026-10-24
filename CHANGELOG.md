@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.9 — 2026-10-24
+
+- The decoration now retires itself when the prefs route answers 404 twice, so disabling the plugin takes effect within seconds instead of after a restart or reload.
+
 ## 0.1.8 — 2026-10-23
 
 - Drops the one-time read of the arrangement the pre-package patch left behind: the package now has exactly one storage path, $DSH_HOME/tidy-sidebar/panel-prefs.json. Upgrading to this version needs one restart, because the host half that watches the bundle is what this update replaces.

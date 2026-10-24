@@ -46,6 +46,8 @@ dsh plugin --profile desktop remove dsh-tidy-sidebar
 
 The built-in column keeps running the whole time — this plugin only decorates it — so removing the plugin leaves you with the plain sidebar and nothing to repair.
 
+Disabling it in the market behaves the same way: once the host half's routes disappear, the decorator tears itself down within a few seconds (clearing the inline `order`, `display`, the drag attribute and the injected stylesheet), with no restart and no page reload. If the column looks unchanged after disabling, the disable did not persist — check the `disabled` list in `.dsh-market/state.json`.
+
 ## Compatibility
 
 The plugin does not build a column of its own: it finds the one the built-in sidebar renders and decorates it in place. Rows are matched by the stable tail of their css-module class names (`panelList`, `panelRow`, `panelTitle`, `panelGlyph`), and ordering uses flex `order` plus `display: none` for filed rows, so no DOM node is ever moved and React never has to know. If a DSH release renames those classes the decoration simply does not attach and you get the ordinary sidebar — nothing breaks, nothing to uninstall.
