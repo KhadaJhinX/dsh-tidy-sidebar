@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0 — 2026-10-24
+
+- Adopts the column's own 更多 instead of adding a second one, and lets the 更多 row itself be dragged to a new position (the spot syncs across devices).
+
 ## 0.1.9 — 2026-10-24
 
 - The decoration now retires itself when the prefs route answers 404 twice, so disabling the plugin takes effect within seconds instead of after a restart or reload.

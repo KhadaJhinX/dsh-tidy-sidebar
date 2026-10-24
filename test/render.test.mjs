@@ -273,7 +273,7 @@ const PANELS = [
   { id: "skills", order: 80, label: "技能管理" },
 ];
 /** What the built-in column renders: one button per registered panel. */
-function buildColumn({ wide = true } = {}) {
+function buildColumn({ wide = true, anchor = false } = {}) {
   const list = new El("nav");
   list.className = "_2H3hWW_panelList";
   list.setAttribute("aria-label", "panels.label");
@@ -294,6 +294,25 @@ function buildColumn({ wide = true } = {}) {
     }
     list.appendChild(row);
   });
+  /* Newer columns render 更多 themselves: a menu anchor wrapping a row-shaped button. */
+  if (anchor) {
+    const holder = new El("span");
+    holder.className = "_wtg9ga_moreAnchor";
+    const button = new El("button");
+    button.className = "_wtg9ga_panelRow";
+    button.setAttribute("type", "button");
+    button.setAttribute("aria-label", "更多");
+    button.setAttribute("aria-haspopup", "menu");
+    const glyph = new El("span");
+    glyph.className = "_wtg9ga_panelGlyph";
+    button.appendChild(glyph);
+    const title = new El("span");
+    title.className = "_wtg9ga_panelTitle _wtg9ga_wide";
+    title.textContent = "更多";
+    button.appendChild(title);
+    holder.appendChild(button);
+    list.appendChild(holder);
+  }
   return list;
 }
 
@@ -314,7 +333,7 @@ const ctx = {
 };
 let doc = null;
 let column = null;
-function boot({ wide = true, prefs = null } = {}) {
+function boot({ wide = true, prefs = null, anchor = false } = {}) {
   for (const dispose of disposers.splice(0)) dispose();
   intervals.clear();
   timers.clear();
@@ -363,7 +382,10 @@ function boot({ wide = true, prefs = null } = {}) {
       for (const fn of documentListeners.get(type) ?? []) fn();
     },
   };
-  column = buildColumn({ wide });
+  column = buildColumn({
+    wide,
+    anchor
+  });
   html.appendChild(column);
   let exported = null;
   const win = {
@@ -402,6 +424,16 @@ const hiddenIds = () =>
     .filter((node) => node.style.display === "none")
     .map((node) => node.getAttribute("data-tidy-id"));
 const stored = () => JSON.parse(storage.get(STORE_KEY) ?? "null");
+const anchorEl = () => column.querySelector('[class*="moreAnchor"]');
+/** The clickable face of the bucket row: ours is the button, the column's is wrapped. */
+const moreFace = () => {
+  const node = more();
+  if (node === null) throw new Error("expected a 更多 row");
+  return node.matches?.('[class*="panelRow"]') === true ? node : node.querySelector('[class*="panelRow"]') ?? node;
+};
+const ownRows = () => column.children.filter((node) => node.hasAttribute("data-tidy-own"));
+const dragStartNode = (node) =>
+  fire("dragstart", baseEvent(node, { dataTransfer: { setData() {}, effectAllowed: "", dropEffect: "" } }));
 const fire = (type, event) => {
   for (const fn of column.listeners.get(type) ?? []) fn(event);
 };
@@ -671,6 +703,47 @@ check("a missing host route removes the 更多 row", more() === null, String(mor
 check("a missing host route brings the filed row back", filedNode.style.display === "", String(filedNode.style.display));
 check("a missing host route clears the row order", rows().every((row) => (row.style.order ?? "") === ""), rows().map((row) => row.style.order).join(","));
 check("a missing host route drops the injected stylesheet", ourStyle() === null, String(ourStyle() !== null));
+
+
+/* ---------- 17. a column that brings its own 更多 ---------- */
+boot({ anchor: true });
+check("the column's own 更多 is adopted, not duplicated", more() === anchorEl(), String(more()) + " vs " + String(anchorEl()));
+check("adopting it leaves no row of ours", ownRows().length === 0, "own rows: " + ownRows().length);
+check("the adopted 更多 is draggable in the wide column", anchorEl().draggable === true, String(anchorEl().draggable));
+check("the adopted 更多 keeps the column's label", moreFace().getAttribute("aria-label") === "更多", String(moreFace().getAttribute("aria-label")));
+dragStart("memory");
+dragOver(anchorEl(), 0);
+dropOn(anchorEl(), 0);
+check("a row dropped on the adopted 更多 is filed", (stored()?.folded ?? []).join(",") === "memory", JSON.stringify(stored()));
+check("the adopted 更多 still reads 更多 while the bucket is closed", moreFace().getAttribute("aria-label") === "更多", String(moreFace().getAttribute("aria-label")));
+/* The drop swallows the click that ends it, exactly as a real drag does. */
+advance(600);
+click(anchorEl());
+check("clicking the adopted 更多 opens the bucket instead of the column's menu", stored()?.open === true, JSON.stringify(stored()));
+check("the adopted 更多 says 收起 once it is open", moreFace().getAttribute("aria-label") === "收起", String(moreFace().getAttribute("aria-label")));
+check("the column's own anchor is left in place", anchorEl() !== null, String(anchorEl() !== null));
+watchSupported = false;
+remoteState = null;
+bumpWatches();
+await tick();
+await tick();
+flushRetry();
+await tick();
+check("retiring restores the column's 更多 instead of deleting it", anchorEl() !== null && anchorEl().hasAttribute("data-tidy-more") === false, String(anchorEl() !== null) + "/" + String(anchorEl()?.hasAttribute("data-tidy-more")));
+check("retiring clears the adopted expand state", anchorEl().getAttribute("aria-expanded") === null, String(anchorEl().getAttribute("aria-expanded")));
+
+/* ---------- 18. the bucket row can be dragged like any other ---------- */
+boot({ anchor: true });
+dragStartNode(anchorEl());
+dragOver(rowOf("skills"), 385);
+dropOn(rowOf("skills"), 385);
+check("dragging the bucket writes where it sits", stored()?.moreAt === 7, JSON.stringify(stored()));
+check("the bucket moves to the marked spot", more().style.order === "7", String(more().style.order));
+check("the row it was dropped on steps aside", rowOf("skills").style.order === "8", String(rowOf("skills").style.order));
+
+boot({ anchor: true, prefs: { order: [], folded: [], open: false, moreAt: 2 } });
+check("a stored bucket position is honoured", more().style.order === "2", String(more().style.order));
+check("rows after the bucket keep their order", rankOrder().length === 8 && more().style.order === "2", rankOrder().join(","));
 
 for (const r of results) console.log((r.pass ? "PASS " : "FAIL ") + r.name + "  ->  " + r.detail);
 const failed = results.filter((r) => !r.pass);
