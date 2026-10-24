@@ -446,6 +446,7 @@ const baseEvent = (target, extra) => ({
 const dragStart = (id) =>
   fire("dragstart", baseEvent(rowOf(id), { dataTransfer: { setData() {}, effectAllowed: "", dropEffect: "" } }));
 const dragOver = (target, clientY) => fire("dragover", baseEvent(target, { clientY, dataTransfer: { dropEffect: "" } }));
+const topOrder = () => rows().reduce((top, row) => Math.max(top, Number(row.style.order ?? 0)), 0);
 const dropOn = (target, clientY) => fire("drop", baseEvent(target, { clientY, dataTransfer: { dropEffect: "" } }));
 const dragEnd = () => fire("dragend", baseEvent(column, {}));
 const click = (target) => fire("click", baseEvent(target, {}));
@@ -709,18 +710,21 @@ check("a missing host route drops the injected stylesheet", ourStyle() === null,
 boot({ anchor: true });
 check("the column's own 更多 is adopted, not duplicated", more() === anchorEl(), String(more()) + " vs " + String(anchorEl()));
 check("adopting it leaves no row of ours", ownRows().length === 0, "own rows: " + ownRows().length);
-check("the adopted 更多 is draggable in the wide column", anchorEl().draggable === true, String(anchorEl().draggable));
+check("the adopted 更多 is not a draggable row", anchorEl().draggable !== true, String(anchorEl().draggable));
 check("the adopted 更多 keeps the column's label", moreFace().getAttribute("aria-label") === "更多", String(moreFace().getAttribute("aria-label")));
+check("更多 closes the list", Number(more().style.order) > topOrder(), String(more().style.order) + " over " + String(topOrder()));
 dragStart("memory");
 dragOver(anchorEl(), 0);
 dropOn(anchorEl(), 0);
 check("a row dropped on the adopted 更多 is filed", (stored()?.folded ?? []).join(",") === "memory", JSON.stringify(stored()));
 check("the adopted 更多 still reads 更多 while the bucket is closed", moreFace().getAttribute("aria-label") === "更多", String(moreFace().getAttribute("aria-label")));
+check("更多 stays under the rows it does not hold", Number(more().style.order) > Number(rowOf("plugins").style.order), String(more().style.order));
 /* The drop swallows the click that ends it, exactly as a real drag does. */
 advance(600);
 click(anchorEl());
 check("clicking the adopted 更多 opens the bucket instead of the column's menu", stored()?.open === true, JSON.stringify(stored()));
 check("the adopted 更多 says 收起 once it is open", moreFace().getAttribute("aria-label") === "收起", String(moreFace().getAttribute("aria-label")));
+check("an open bucket still keeps 更多 last", Number(more().style.order) > Number(rowOf("memory").style.order), String(more().style.order));
 check("the column's own anchor is left in place", anchorEl() !== null, String(anchorEl() !== null));
 watchSupported = false;
 remoteState = null;
@@ -732,18 +736,16 @@ await tick();
 check("retiring restores the column's 更多 instead of deleting it", anchorEl() !== null && anchorEl().hasAttribute("data-tidy-more") === false, String(anchorEl() !== null) + "/" + String(anchorEl()?.hasAttribute("data-tidy-more")));
 check("retiring clears the adopted expand state", anchorEl().getAttribute("aria-expanded") === null, String(anchorEl().getAttribute("aria-expanded")));
 
-/* ---------- 18. the bucket row can be dragged like any other ---------- */
+/* ---------- 18. the bucket row is a target, never a dragged row ---------- */
 boot({ anchor: true });
 dragStartNode(anchorEl());
 dragOver(rowOf("skills"), 385);
 dropOn(rowOf("skills"), 385);
-check("dragging the bucket writes where it sits", stored()?.moreAt === 7, JSON.stringify(stored()));
-check("the bucket moves to the marked spot", more().style.order === "7", String(more().style.order));
-check("the row it was dropped on steps aside", rowOf("skills").style.order === "8", String(rowOf("skills").style.order));
+check("dragging the 更多 row moves nothing", stored() === null, JSON.stringify(stored()));
 
-boot({ anchor: true, prefs: { order: [], folded: [], open: false, moreAt: 2 } });
-check("a stored bucket position is honoured", more().style.order === "2", String(more().style.order));
-check("rows after the bucket keep their order", rankOrder().length === 8 && more().style.order === "2", rankOrder().join(","));
+boot({ anchor: true, prefs: { order: [], folded: ["memory", "purge"], open: true } });
+check("a stored bucket never sits above a row", more().style.order === "8", String(more().style.order));
+check("every filed row stays above 更多", ["memory", "purge"].every((id) => Number(rowOf(id).style.order) < Number(more().style.order)), rows().map((row) => row.style.order).join(","));
 
 for (const r of results) console.log((r.pass ? "PASS " : "FAIL ") + r.name + "  ->  " + r.detail);
 const failed = results.filter((r) => !r.pass);

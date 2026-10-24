@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1 — 2026-10-24
+
+- 更多 is a drop target only and always sits last, so a row it holds never ends up below it.
+
 ## 0.2.0 — 2026-10-24
 
 - Adopts the column's own 更多 instead of adding a second one, and lets the 更多 row itself be dragged to a new position (the spot syncs across devices).

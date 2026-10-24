@@ -97,7 +97,7 @@ async function call(method, path, body) {
 let got = await call("GET", "/tidy-sidebar/prefs");
 check(
   "an empty home answers an empty arrangement",
-  got.status === 200 && JSON.stringify(body(got.json)) === JSON.stringify({ order: [], folded: [], open: false, moreAt: null }),
+  got.status === 200 && JSON.stringify(body(got.json)) === JSON.stringify({ order: [], folded: [], open: false }),
   got.raw,
 );
 
@@ -110,21 +110,21 @@ check(
 got = await call("POST", "/tidy-sidebar/prefs", JSON.stringify({ order: ["skills", "plugins"], folded: ["purge"], open: true, junk: 1 }));
 check(
   "a POST stores only the three known fields",
-  got.status === 200 && JSON.stringify(body(got.json)) === JSON.stringify({ order: ["skills", "plugins"], folded: ["purge"], open: true, moreAt: null }),
+  got.status === 200 && JSON.stringify(body(got.json)) === JSON.stringify({ order: ["skills", "plugins"], folded: ["purge"], open: true }),
   got.raw,
 );
 const file = join(home, "tidy-sidebar", "panel-prefs.json");
 check("the arrangement lands under the DSH home", existsSync(file), file);
 check(
   "the file holds exactly what the client sent",
-  JSON.stringify(JSON.parse(readFileSync(file, "utf8"))) === JSON.stringify({ order: ["skills", "plugins"], folded: ["purge"], open: true, moreAt: null }),
+  JSON.stringify(JSON.parse(readFileSync(file, "utf8"))) === JSON.stringify({ order: ["skills", "plugins"], folded: ["purge"], open: true }),
   readFileSync(file, "utf8"),
 );
 
 got = await call("GET", "/tidy-sidebar/prefs");
 check(
   "the next GET reads the stored arrangement back",
-  JSON.stringify(body(got.json)) === JSON.stringify({ order: ["skills", "plugins"], folded: ["purge"], open: true, moreAt: null }),
+  JSON.stringify(body(got.json)) === JSON.stringify({ order: ["skills", "plugins"], folded: ["purge"], open: true }),
   got.raw,
 );
 
@@ -146,7 +146,7 @@ check("the order list is capped at 256 ids", got.status === 200 && got.json.orde
 got = await call("POST", "/tidy-sidebar/prefs", JSON.stringify({ order: [1, null, "ok"], folded: "nope", open: "yes" }));
 check(
   "non-string ids and non-boolean open are dropped",
-  JSON.stringify(body(got.json)) === JSON.stringify({ order: ["ok"], folded: [], open: false, moreAt: null }),
+  JSON.stringify(body(got.json)) === JSON.stringify({ order: ["ok"], folded: [], open: false }),
   got.raw,
 );
 
@@ -216,7 +216,7 @@ watchRoute.handler(heldReq, held);
 await tick();
 check("a watch that is up to date stays open", held.out.status === 0, String(held.out.status));
 
-await call("POST", "/tidy-sidebar/prefs", JSON.stringify({ order: ["memory"], folded: [], open: true, moreAt: null }));
+await call("POST", "/tidy-sidebar/prefs", JSON.stringify({ order: ["memory"], folded: [], open: true }));
 await held.done;
 const woken = JSON.parse(held.out.body).revision;
 check("a stored arrangement wakes the held watch", held.out.status === 200 && woken > current, held.out.body);
