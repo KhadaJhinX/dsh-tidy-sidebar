@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.3 — 2026-10-24
+
+- The 更多 dropdown is now drawn the way the column's own menu is: a frosted surface on the body, 16px corners, 34px items carrying each row's own icon and label, and it stays glued to its row while the page scrolls.
+- The update notice now also fires when the Host reports an installed version newer than the one the page loaded, so it appears even if the file watch misses a replaced bundle.
+
 ## 0.2.2 — 2026-10-24
 
 - The 更多 bucket is now a dropdown that opens under its row, and the rows inside it can be dragged and reordered like ordinary ones. A newer build of the browser bundle now raises a notice with a 刷新 button instead of reloading the page by itself.

@@ -47,7 +47,7 @@ check("apply registers the watch prefix route", watchRoute !== null && watchRout
 /** The three arrangement fields, without the revision the client uses to notice a change. */
 /** The arrangement alone; the bookkeeping fields travel with it. */
 const body = (json) => {
-  const { revision, build, ...rest } = json ?? {};
+  const { revision, build, version, ...rest } = json ?? {};
   return rest;
 };
 
@@ -105,6 +105,12 @@ check(
   "the answer carries the installed bundle so a page can notice an update",
   typeof got.json.build === "string" && /^\d+:\d+$/.test(got.json.build),
   String(got.json.build),
+);
+
+check(
+  "the answer carries the installed version so a stale page can say so",
+  got.json.version === JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version,
+  String(got.json.version),
 );
 
 got = await call("POST", "/tidy-sidebar/prefs", JSON.stringify({ order: ["skills", "plugins"], folded: ["purge"], open: true, junk: 1 }));

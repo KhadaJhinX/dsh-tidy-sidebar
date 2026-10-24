@@ -184,6 +184,9 @@ class El {
     list.push(fn);
     this.listeners.set(type, list);
   }
+  append(...nodes) {
+    for (const node of nodes) this.appendChild(node);
+  }
   getBoundingClientRect() {
     return this.rect;
   }
@@ -210,14 +213,17 @@ let prefsReads = 0;
 let watchRequests = 0;
 /** What the Host reports as the installed bundle; changes when an update lands. */
 let buildState = "build-1";
+/** The version the Host reports as installed; a page compares it with its own. */
+const bundleVersion = "0.2.3";
+let versionState = bundleVersion;
 /** Pages this tab asked to reload; the bundle reloads at most once per build. */
 const reloads = [];
 /** Every request the bundle made, for failure details. */
 const fetchLog = [];
 const watchPayload = () =>
   remoteState === null
-    ? { revision: revisionState, build: buildState }
-    : { ...remoteState, revision: revisionState, build: buildState };
+    ? { revision: revisionState, build: buildState, version: versionState }
+    : { ...remoteState, revision: revisionState, build: buildState, version: versionState };
 const bumpWatches = () => {
   revisionState += 1;
   for (const resolve of heldWatches.splice(0)) {
@@ -347,10 +353,12 @@ function boot({ wide = true, prefs = null, anchor = false } = {}) {
   watchSupported = false;
   revisionState = 1;
   buildState = "build-1";
+  versionState = bundleVersion;
   reloads.length = 0;
   session.clear();
   if (prefs !== null) storage.set(STORE_KEY, JSON.stringify(prefs));
   const documentListeners = new Map();
+  const windowListeners = new Map();
   const html = new El("html");
   const head = new El("head");
   html.appendChild(head);
@@ -395,6 +403,20 @@ function boot({ wide = true, prefs = null, anchor = false } = {}) {
     localStorage: localStorageStub,
     sessionStorage: sessionStorageStub,
     location: { reload: () => reloads.push(buildState) },
+    addEventListener: (type, fn) => {
+      const list = windowListeners.get(type) ?? [];
+      list.push(fn);
+      windowListeners.set(type, list);
+    },
+    removeEventListener: (type, fn) => {
+      const list = windowListeners.get(type);
+      if (list === void 0) return;
+      const at = list.indexOf(fn);
+      if (at >= 0) list.splice(at, 1);
+    },
+    emit: (type) => {
+      for (const fn of [...(windowListeners.get(type) ?? [])]) fn();
+    },
     __ModuleLoader__: {
       load({ factory }) {
         exported = factory(() => {
@@ -435,8 +457,8 @@ const moreFace = () => {
   return node.matches?.('[class*="panelRow"]') === true ? node : node.querySelector('[class*="panelRow"]') ?? node;
 };
 const ownRows = () => column.children.filter((node) => node.hasAttribute("data-tidy-own"));
-/** The dropdown 更多 opens, and the rows it holds, newest first. */
-const menu = () => column.querySelector("[data-tidy-panel]");
+/** The dropdown 更多 opens, and the rows it holds, newest first. It lives on the body. */
+const menu = () => doc.body.querySelector("[data-tidy-panel]");
 const menuRows = () =>
   (menu()?.children ?? [])
     .filter((node) => node.hasAttribute("data-tidy-id"))
@@ -545,6 +567,22 @@ check(
   "the dropdown rows are draggable like any other row",
   menuRows().length === 2 && menuRows().every((node) => node.draggable === true && node.classList.contains("dsh-tidy-grab")),
   String(menuRows().length),
+);
+check(
+  "the dropdown is a menu on the body, so the column cannot clip it",
+  menu()?.parent === doc.body && menu()?.getAttribute("role") === "menu",
+  String(menu()?.parent === doc.body),
+);
+check(
+  "the dropdown rows are menu items carrying the row's own icon and label",
+  menuRows().every(
+    (node) =>
+      node.getAttribute("role") === "menuitem" &&
+      node.querySelector('[class*="panel-icon"]') !== null &&
+      node.querySelector('[class*="panel-label"]')?.textContent ===
+        (rowOf(node.getAttribute("data-tidy-id"))?.getAttribute("aria-label") ?? ""),
+  ),
+  menuRows().map((node) => node.querySelector('[class*="panel-label"]')?.textContent).join(","),
 );
 check("the 更多 row keeps its label while open", moreRow().getAttribute("aria-label") === "更多", moreRow().getAttribute("aria-label"));
 check("the 更多 row reports expanded", moreRow().getAttribute("aria-expanded") === "true", String(moreRow().getAttribute("aria-expanded")));
@@ -693,6 +731,21 @@ await tick();
 check("a second new build keeps a single notice", noticeCount() === 1, "notices: " + noticeCount());
 fireOn(noticeAction(), "click");
 check("clicking the notice's button reloads the page", reloads.length === 1, "reloads: " + reloads.length);
+
+/* A replaced install can leave the bundle file untouched on disk for a moment, or
+   the Host's file watcher can miss it; the installed version still says it moved. */
+boot();
+await tick();
+watchSupported = true;
+setRemote({ order: [], folded: [], open: false });
+flushRetry();
+await tick();
+check("the first answer records the installed version too", notice() === null, String(notice()));
+versionState = "0.9.9";
+bumpWatches();
+await tick();
+check("a newer installed version offers a notice on its own", notice() !== null, String(notice()));
+check("the version notice does not reload the page", reloads.length === 0, "reloads: " + reloads.length);
 
 /* A page that comes back with the newer build still installed shows nothing. */
 boot();

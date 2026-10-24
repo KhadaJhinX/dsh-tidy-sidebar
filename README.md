@@ -7,7 +7,7 @@ A DSH plugin that makes the left sidebar column yours: **drag the rows into the 
 ## What it does
 
 - **Drag to reorder.** Grab 插件 / Purge / 记忆系统 / … and drop it above or below another row. A 2px line shows exactly where it will land.
-- **更多 bucket.** Drop a row onto 更多 and it moves inside; the row stops showing in the column. Click 更多 to open a dropdown listing the filed rows — those rows can be dragged and reordered just like ordinary ones. Drop one of them onto an ordinary row to take it out.
+- **更多 bucket.** Drop a row onto 更多 and it moves inside; the row stops showing in the column. Click 更多 to open a dropdown listing the filed rows — those rows can be dragged and reordered just like ordinary ones. Drop one of them onto an ordinary row to take it out. The dropdown is drawn the way the column's own menu is: a frosted surface, 16px corners, 34px items, each with its own icon and label.
 - **Adopts the column's own 更多.** Newer columns draw a 更多 of their own. The plugin takes that one over instead of adding a second: it accepts drops, and clicking it opens this plugin's bucket — which is why the column's own pin menu no longer pops up.
 - **更多 always sits last.** It is only a drop target and never takes part in the order, so no row ends up under it.
 - **Newest filed row goes on top** of the bucket, so the thing you just put away is the first thing you see when you open it.
@@ -29,7 +29,7 @@ dsh plugin --profile desktop add file:/path/to/dsh-tidy-sidebar
 
 Swap `desktop` for whatever profile you boot (`web`, `tui`, …).
 
-Then **restart DSH** — the host half of a plugin is loaded at boot (only the browser bundle hot-reloads). From 0.1.5 on, later *updates* through the plugin market need no restart: the market still says "restart to apply" (it judges by the host half, which a plugin cannot change that line), but this plugin's host half watches `lib/client.js` on disk, and when a newer build lands it shows a small notice with a 刷新 button in the corner — one click applies it, nothing reloads behind your back — so that notice can be ignored. (Updating *to* 0.1.5 itself still needs one restart, because that is the release which swaps in the half doing the watching.)
+Then **restart DSH** — the host half of a plugin is loaded at boot (only the browser bundle hot-reloads). From 0.1.5 on, later *updates* through the plugin market need no restart: the market still says "restart to apply" (it judges by the host half, which a plugin cannot change that line), but this plugin's host half watches `lib/client.js` on disk, and when a newer build lands it shows a small notice with a 刷新 button in the corner — one click applies it, nothing reloads behind your back — so that notice can be ignored. From 0.2.3 the page also compares the version it was built for with the one the Host reports as installed, so the notice appears even if the file watch misses a replacement. (Updating *to* 0.1.5 itself still needs one restart, because that is the release which swaps in the half doing the watching.)
 
 ## Updating
 
