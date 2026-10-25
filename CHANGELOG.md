@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.2 — 2026-10-25
+
+- The dropdown's own items (browse, create) can now be dragged like the rows, and their order is stored with the rest of the arrangement. The drop marker inside the dropdown is the same self-fitting inset line the column uses, and the update notice is gone.
+
 ## 0.3.1 — 2026-10-25
 
 - Rows inside the dropdown can be dragged again: the drop target is read from the drop itself instead of a hover state the browser wipes first, and the drop line is drawn on the mirrored rows too.

@@ -7,7 +7,7 @@ A DSH plugin that makes the left sidebar column yours: **drag the rows into the 
 ## What it does
 
 - **Drag to reorder.** Grab 插件 / Purge / 记忆系统 / … and drop it above or below another row. A 2px line shows exactly where it will land.
-- **更多 bucket.** Drop a row onto 更多 and it moves inside; the row stops showing in the column. Clicking 更多 opens **the column's own dropdown**, and the plugin simply puts the filed rows at the top of it, newest first — the column's own items (浏览更多插件, 创建你的插件, …) stay right below, none of them hidden. The filed rows can be dragged and reordered like ordinary ones; drop one onto an ordinary row to take it back out.
+- **更多 bucket.** Drop a row onto 更多 and it moves inside; the row stops showing in the column. Clicking 更多 opens **the column's own dropdown**, and the plugin simply puts the filed rows at the top of it, newest first — the column's own items (浏览更多插件, 创建你的插件, …) stay right below, none of them hidden. The filed rows can be dragged and reordered like ordinary ones; drop one onto an ordinary row to take it back out. The dropdown's own items (浏览更多插件, 创建你的插件) can be dragged too, and their order is remembered.
 - **更多 always sits last.** It is only a drop target and never takes part in the order, so no row ends up under it — and it cannot be dragged itself.
 - **Newest filed row goes on top** of the bucket, so the thing you just put away is the first thing you see when you open it.
 - **One arrangement across devices.** The order is stored on the Host (`$DSH_HOME/tidy-sidebar/panel-prefs.json`), not in page storage. Reorder on the desktop and your phone — connected through dsh-pocket, LAN or tunnel — follows within a moment, and the other way round. A change made on either side arrives without a refresh.
@@ -61,7 +61,7 @@ The plugin does not build a column of its own: it finds the one the built-in sid
 | Browser half | `lib/client.js` | The decorator: tags each row with its panel id, applies the arrangement, mirrors the filed rows into the column's own dropdown, and owns the drag, touch and sync behaviour. |
 | Patch layer | `cordis.patch.yml` | A plain `insert` of this package. The built-in `ui-sidebar` row stays enabled, which is what keeps other plugins' sidebar rows — the market's, for one — alive across a reload of this bundle. |
 
-The arrangement is `{"order": [...ids], "folded": [...ids]}` — the row order and the rows inside 更多. Whether the dropdown is open belongs to the column, so the plugin does not store it. Unknown ids are ignored, so a plugin you uninstall simply drops out of the arrangement.
+The arrangement is `{"order": [...ids], "folded": [...ids], "items": [...ids]}` — the row order, the rows inside 更多, and the order of the dropdown's own items. Whether the dropdown is open belongs to the column, so the plugin does not store it. Unknown ids are ignored, so a plugin you uninstall simply drops out of the arrangement.
 
 ## Storage
 

@@ -246,19 +246,12 @@ const heldWatches = [];
 let prefsReads = 0;
 let watchRequests = 0;
 /** What the Host reports as the installed bundle; changes when an update lands. */
-let buildState = "build-1";
-/** The version the page itself carries, read from the bundle so a release cannot drift from it. */
-const bundleVersion = /const BUNDLE_VERSION = "([^"]+)";/.exec(code)?.[1];
-if (bundleVersion === void 0) throw new Error("render test: the bundle has no BUNDLE_VERSION");
-let versionState = bundleVersion;
-/** Pages this tab asked to reload; the bundle reloads at most once per build. */
-const reloads = [];
 /** Every request the bundle made, for failure details. */
 const fetchLog = [];
 const watchPayload = () =>
   remoteState === null
-    ? { revision: revisionState, build: buildState, version: versionState }
-    : { ...remoteState, revision: revisionState, build: buildState, version: versionState };
+    ? { revision: revisionState }
+    : { ...remoteState, revision: revisionState };
 const bumpWatches = () => {
   revisionState += 1;
   for (const resolve of heldWatches.splice(0)) {
@@ -277,7 +270,7 @@ globalThis.fetch = async (url, init) => {
     posted.push(body);
     remoteState = { order: body.order, folded: body.folded };
     bumpWatches();
-    return { ok: true, status: 200, json: async () => ({ ...body, revision: revisionState, build: buildState }) };
+    return { ok: true, status: 200, json: async () => ({ ...body, revision: revisionState }) };
   }
   const target = String(url);
   if (target.includes("/watch")) {
@@ -289,7 +282,7 @@ globalThis.fetch = async (url, init) => {
   }
   if (remoteState === null) return { ok: false, status: 404, json: async () => ({}) };
   prefsReads += 1;
-  return { ok: true, status: 200, json: async () => ({ ...remoteState, build: buildState }) };
+  return { ok: true, status: 200, json: async () => ({ ...remoteState }) };
 };
 const sessionStorageStub = {
   getItem: (key) => (session.has(key) ? session.get(key) : null),
@@ -387,9 +380,6 @@ function boot({ wide = true, prefs = null, anchor = true } = {}) {
   remoteState = null;
   watchSupported = false;
   revisionState = 1;
-  buildState = "build-1";
-  versionState = bundleVersion;
-  reloads.length = 0;
   session.clear();
   if (prefs !== null) storage.set(STORE_KEY, JSON.stringify(prefs));
   const documentListeners = new Map();
@@ -438,7 +428,6 @@ function boot({ wide = true, prefs = null, anchor = true } = {}) {
   const win = {
     localStorage: localStorageStub,
     sessionStorage: sessionStorageStub,
-    location: { reload: () => reloads.push(buildState) },
     addEventListener: (type, fn) => {
       const list = windowListeners.get(type) ?? [];
       list.push(fn);
@@ -545,11 +534,6 @@ const officialItems = () =>
   (menuList()?.children ?? []).filter(
     (node) => node.classList.contains("_itemWrap_4ub78_90") && node.hasAttribute("data-tidy-own") !== true,
   );
-/** The update notice, which lives on the body so retiring never has to find it. */
-const notice = () => doc.body.querySelector("[data-tidy-notice]");
-const noticeAction = () => notice()?.querySelector('[class*="notice-action"]') ?? null;
-const noticeClose = () => notice()?.querySelector('[class*="notice-close"]') ?? null;
-const noticeCount = () => doc.body.children.filter((node) => node.hasAttribute("data-tidy-notice")).length;
 const fireOn = (node, type, event) => {
   for (const fn of node.listeners.get(type) ?? []) fn(event ?? baseEvent(node, {}));
 };
@@ -676,6 +660,47 @@ check(
   }),
   menuRows().map((node) => node.querySelector('[class*="itemLabel"]')?.textContent).join(","),
 );
+check(
+  "a mirrored row is not numbered as one of the column's own items",
+  menuRows().every((node) => node.hasAttribute("data-tidy-item") === false),
+  menuRows().map((node) => node.getAttribute("data-tidy-item")).join(","),
+);
+check(
+  "the column's own items are draggable too",
+  officialItems().length === 2 &&
+    officialItems().every(
+      (node) =>
+        node.draggable === true &&
+        node.classList.contains("dsh-tidy-grab") &&
+        String(node.getAttribute("data-tidy-item")).startsWith("item:"),
+    ),
+  officialItems().map((node) => node.getAttribute("data-tidy-item")).join(","),
+);
+dragStartOn(officialItems()[1]);
+dragOver(officialItems()[0], 0);
+check(
+  "an own item shows the same mark as a row when it is a drop target",
+  officialItems()[0].classList.contains("dsh-tidy-drop-before") &&
+    officialItems()[0].querySelector('[role="menuitem"]') !== null,
+  officialItems()[0].className,
+);
+dropOn(officialItems()[0], 0);
+dragEnd();
+await tick();
+advance(600);
+check(
+  "dropping one own item on another ranks it first",
+  (stored()?.items ?? [])[0] === "item:创建你的插件",
+  JSON.stringify(stored()?.items),
+);
+check(
+  "the reordered own items keep their new order in the dropdown",
+  officialItems()
+    .map((node) => node.getAttribute("data-tidy-item"))
+    .join(",") === "item:创建你的插件,item:浏览更多插件",
+  officialItems().map((node) => node.getAttribute("data-tidy-item")).join(","),
+);
+
 dragStartOn(menuRows()[0]);
 dragOver(rowOf("skills"), 0);
 dropOn(rowOf("skills"), 0);
@@ -816,56 +841,6 @@ doc.emit("visibilitychange");
 flushIntervals();
 check("a visibility change re-scans without a reload", rows().length === 8, "rows: " + rows().length);
 check("the page still talks to the host after a re-scan", watchRequests >= 1, String(watchRequests));
-
-/* ---------- 16. a newer installed build offers a refresh, never takes it ---------- */
-boot();
-await tick();
-watchSupported = true;
-setRemote({ order: [], folded: [], open: false });
-flushRetry();
-await tick();
-check("the first answer only records the build", notice() === null, String(notice()));
-buildState = "build-2";
-bumpWatches();
-await tick();
-check("a newer build on the host offers a notice", notice() !== null, String(notice()));
-check("the notice offers a refresh button", noticeAction()?.textContent === "刷新", String(noticeAction()?.textContent));
-check("the notice never reloads the page on its own", reloads.length === 0, "reloads: " + reloads.length);
-buildState = "build-3";
-bumpWatches();
-await tick();
-check("a second new build keeps a single notice", noticeCount() === 1, "notices: " + noticeCount());
-fireOn(noticeAction(), "click");
-check("clicking the notice's button reloads the page", reloads.length === 1, "reloads: " + reloads.length);
-
-/* A replaced install can leave the bundle file untouched on disk for a moment, or
-   the Host's file watcher can miss it; the installed version still says it moved. */
-boot();
-await tick();
-watchSupported = true;
-setRemote({ order: [], folded: [], open: false });
-flushRetry();
-await tick();
-check("the first answer records the installed version too", notice() === null, String(notice()));
-versionState = "0.9.9";
-bumpWatches();
-await tick();
-check("a newer installed version offers a notice on its own", notice() !== null, String(notice()));
-check("the version notice does not reload the page", reloads.length === 0, "reloads: " + reloads.length);
-
-/* A page that comes back with the newer build still installed shows nothing. */
-boot();
-await tick();
-watchSupported = true;
-setRemote({ order: [], folded: [], open: false });
-flushRetry();
-await tick();
-check("a fresh page starts with no notice", notice() === null, String(notice()));
-buildState = "build-4";
-bumpWatches();
-await tick();
-fireOn(noticeClose(), "click");
-check("the notice can be dismissed", notice() === null, String(notice()));
 
 /* ---------- 17. a disabled plugin retires its decoration ---------- */
 boot();

@@ -42,16 +42,6 @@ manifest.version = next;
 const manifestSource = readFileSync(manifestPath, "utf8");
 writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
 
-// The browser half carries the version it was built for, so a page that is still
-// running an older bundle can tell the Host has a newer one even when the file
-// watcher missed the replacement.
-const clientPath = new URL("../lib/client.js", import.meta.url);
-const clientSource = readFileSync(clientPath, "utf8");
-const stampPattern = /(const BUNDLE_VERSION = ")\d+\.\d+\.\d+(";)/;
-if (!stampPattern.test(clientSource)) throw new Error("release: lib/client.js has no BUNDLE_VERSION to stamp");
-const stamped = clientSource.replace(stampPattern, `$1${next}$2`);
-if (stamped !== clientSource) writeFileSync(clientPath, stamped, "utf8");
-
 const today = new Date().toISOString().slice(0, 10);
 const existing = readFileSync(changelogPath, "utf8").replace(/^\uFEFF/, "");
 const changelogSource = readFileSync(changelogPath, "utf8");
@@ -66,7 +56,6 @@ try {
 	run(process.execPath, ["test/host.test.mjs"]);
 } catch (error) {
 	writeFileSync(manifestPath, manifestSource, "utf8");
-	writeFileSync(clientPath, clientSource, "utf8");
 	writeFileSync(changelogPath, changelogSource, "utf8");
 	throw new Error(`release: ${next} was not released, the tree is unchanged\n${error.stdout ?? error.message}`);
 }

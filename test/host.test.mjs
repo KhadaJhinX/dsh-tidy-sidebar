@@ -97,40 +97,28 @@ async function call(method, path, body) {
 let got = await call("GET", "/tidy-sidebar/prefs");
 check(
   "an empty home answers an empty arrangement",
-  got.status === 200 && JSON.stringify(body(got.json)) === JSON.stringify({ order: [], folded: [] }),
+  got.status === 200 && JSON.stringify(body(got.json)) === JSON.stringify({ order: [], folded: [], items: [] }),
   got.raw,
-);
-
-check(
-  "the answer carries the installed bundle so a page can notice an update",
-  typeof got.json.build === "string" && /^\d+:\d+$/.test(got.json.build),
-  String(got.json.build),
-);
-
-check(
-  "the answer carries the installed version so a stale page can say so",
-  got.json.version === JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version,
-  String(got.json.version),
 );
 
 got = await call("POST", "/tidy-sidebar/prefs", JSON.stringify({ order: ["skills", "plugins"], folded: ["purge"], junk: 1 }));
 check(
   "a POST stores only the three known fields",
-  got.status === 200 && JSON.stringify(body(got.json)) === JSON.stringify({ order: ["skills", "plugins"], folded: ["purge"] }),
+  got.status === 200 && JSON.stringify(body(got.json)) === JSON.stringify({ order: ["skills", "plugins"], folded: ["purge"], items: [] }),
   got.raw,
 );
 const file = join(home, "tidy-sidebar", "panel-prefs.json");
 check("the arrangement lands under the DSH home", existsSync(file), file);
 check(
   "the file holds exactly what the client sent",
-  JSON.stringify(JSON.parse(readFileSync(file, "utf8"))) === JSON.stringify({ order: ["skills", "plugins"], folded: ["purge"] }),
+  JSON.stringify(JSON.parse(readFileSync(file, "utf8"))) === JSON.stringify({ order: ["skills", "plugins"], folded: ["purge"], items: [] }),
   readFileSync(file, "utf8"),
 );
 
 got = await call("GET", "/tidy-sidebar/prefs");
 check(
   "the next GET reads the stored arrangement back",
-  JSON.stringify(body(got.json)) === JSON.stringify({ order: ["skills", "plugins"], folded: ["purge"] }),
+  JSON.stringify(body(got.json)) === JSON.stringify({ order: ["skills", "plugins"], folded: ["purge"], items: [] }),
   got.raw,
 );
 
@@ -152,7 +140,7 @@ check("the order list is capped at 256 ids", got.status === 200 && got.json.orde
 got = await call("POST", "/tidy-sidebar/prefs", JSON.stringify({ order: [1, null, "ok"], folded: "nope", open: "yes" }));
 check(
   "non-string ids are dropped and folded is not an array",
-  JSON.stringify(body(got.json)) === JSON.stringify({ order: ["ok"], folded: [] }),
+  JSON.stringify(body(got.json)) === JSON.stringify({ order: ["ok"], folded: [], items: [] }),
   got.raw,
 );
 
@@ -161,12 +149,7 @@ check("an oversized body is a 413", got.status === 413, got.raw);
 
 check(
   "the routes are registered through an effect",
-  disposed.length === 2 && disposed.includes("tidy-sidebar: shared panel arrangement"),
-  JSON.stringify(disposed),
-);
-check(
-  "the installed bundle is watched so a page hears about an update",
-  disposed.includes("tidy-sidebar: bundle watch"),
+  disposed.length === 1 && disposed.includes("tidy-sidebar: shared panel arrangement"),
   JSON.stringify(disposed),
 );
 
