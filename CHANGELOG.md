@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.0 — 2026-10-25
+
+- Hands 更多 back to the column: the plugin no longer draws its own dropdown, it mirrors the filed rows into the column's own menu, newest first, so the column's items (浏览更多插件, 创建你的插件) are visible again.
+
 ## 0.2.4 — 2026-10-25
 
 - The rows inside the 更多 dropdown drag again: 0.2.3 moved the dropdown onto the body, which took it out of the element the drag listeners were bound to, so the listeners now follow it there.

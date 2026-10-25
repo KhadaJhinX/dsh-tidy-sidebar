@@ -65,11 +65,14 @@ const tick = async () => {
 const CLASS_STAR = /^\[class\*="(.*)"\]$/;
 const ATTR_ONLY = /^\[([\w-]+)\]$/;
 const TAG_ATTR_EQ = /^([a-zA-Z]+)\[([\w-]+)="(.*)"\]$/;
+const ATTR_EQ = /^\[([\w-]+)="(.*)"\]$/;
 const matches = (el, selector) => {
   const star = CLASS_STAR.exec(selector);
   if (star !== null) return el.className.includes(star[1]);
   const attr = ATTR_ONLY.exec(selector);
   if (attr !== null) return el.hasAttribute(attr[1]);
+  const equal = ATTR_EQ.exec(selector);
+  if (equal !== null) return el.getAttribute(equal[1]) === equal[2];
   const tagged = TAG_ATTR_EQ.exec(selector);
   if (tagged !== null) return el.tagName === tagged[1].toUpperCase() && el.getAttribute(tagged[2]) === tagged[3];
   throw new Error("unsupported selector: " + selector);
@@ -136,6 +139,37 @@ class El {
   }
   get lastElementChild() {
     return this.children.length === 0 ? null : this.children[this.children.length - 1];
+  }
+  get parentElement() {
+    return this.parent;
+  }
+  cloneNode(deep = false) {
+    const copy = new El(this.tagName);
+    copy.classes = new Set(this.classes);
+    copy.classList = new ClassList(copy);
+    for (const [name, value] of this.attrs) copy.attrs.set(name, value);
+    copy.textContent = this.textContent;
+    copy.rect = { ...this.rect };
+    if (deep) for (const child of this.children) copy.appendChild(child.cloneNode(true));
+    return copy;
+  }
+  insertBefore(node, ref) {
+    if (node.parent !== null) node.parent.children.splice(node.parent.children.indexOf(node), 1);
+    const at = ref === null || ref === void 0 ? this.children.length : this.children.indexOf(ref);
+    node.parent = this;
+    this.children.splice(at < 0 ? this.children.length : at, 0, node);
+    return node;
+  }
+  querySelectorAll(selector) {
+    const out = [];
+    const walk = (node) => {
+      for (const child of node.children) {
+        if (matches(child, selector)) out.push(child);
+        walk(child);
+      }
+    };
+    walk(this);
+    return out;
   }
   appendChild(child) {
     if (child.parent !== null) child.parent.children.splice(child.parent.children.indexOf(child), 1);
@@ -241,7 +275,7 @@ globalThis.fetch = async (url, init) => {
   if (method === "POST") {
     const body = JSON.parse(init.body);
     posted.push(body);
-    remoteState = { order: body.order, folded: body.folded, open: body.open };
+    remoteState = { order: body.order, folded: body.folded };
     bumpWatches();
     return { ok: true, status: 200, json: async () => ({ ...body, revision: revisionState, build: buildState }) };
   }
@@ -280,7 +314,7 @@ const PANELS = [
   { id: "skills", order: 80, label: "技能管理" },
 ];
 /** What the built-in column renders: one button per registered panel. */
-function buildColumn({ wide = true, anchor = false } = {}) {
+function buildColumn({ wide = true, anchor = true } = {}) {
   const list = new El("nav");
   list.className = "_2H3hWW_panelList";
   list.setAttribute("aria-label", "panels.label");
@@ -340,7 +374,7 @@ const ctx = {
 };
 let doc = null;
 let column = null;
-function boot({ wide = true, prefs = null, anchor = false } = {}) {
+function boot({ wide = true, prefs = null, anchor = true } = {}) {
   for (const dispose of disposers.splice(0)) dispose();
   intervals.clear();
   timers.clear();
@@ -375,6 +409,7 @@ function boot({ wide = true, prefs = null, anchor = false } = {}) {
     createElement: (tag) => new El(tag),
     createElementNS: (_ns, tag) => new El(tag),
     querySelector: (selector) => html.querySelector(selector),
+    querySelectorAll: (selector) => html.querySelectorAll(selector),
     elementFromPoint: () => hitElement,
     setHit: (el) => {
       hitElement = el;
@@ -458,13 +493,58 @@ const moreFace = () => {
   return node.matches?.('[class*="panelRow"]') === true ? node : node.querySelector('[class*="panelRow"]') ?? node;
 };
 const ownRows = () => column.children.filter((node) => node.hasAttribute("data-tidy-own"));
-/** The dropdown 更多 opens, and the rows it holds, newest first. It lives on the body. */
-const menu = () => doc.body.querySelector("[data-tidy-panel]");
-const menuRows = () =>
-  (menu()?.children ?? [])
-    .filter((node) => node.hasAttribute("data-tidy-id"))
-    .slice()
-    .sort((a, b) => Number(a.style.order) - Number(b.style.order));
+/**
+ * The dropdown the column draws when its 更多 row is pressed: a surface of item
+ * wrappers, holding the column's own two actions.
+ */
+const officialMenu = () => {
+  const menu = new El("div");
+  menu.className = "_surface_ri079_1 _list_4ub78_7 _wtg9ga_moreMenu _portal_4ub78_41";
+  menu.setAttribute("role", "menu");
+  const material = new El("div");
+  material.className = "_material_ri079_21";
+  menu.appendChild(material);
+  /* The items live in a scrolling viewport inside the surface, exactly as the column draws them. */
+  const viewport = new El("div");
+  viewport.className = "_viewport_4ub78_19";
+  menu.appendChild(viewport);
+  for (const label of ["浏览更多插件", "创建你的插件"]) {
+    const wrap = new El("div");
+    wrap.className = "_itemWrap_4ub78_90";
+    const item = new El("button");
+    item.className = "_item_4ub78_90";
+    item.setAttribute("type", "button");
+    item.setAttribute("role", "menuitem");
+    const icon = new El("span");
+    icon.className = "_itemIcon_4ub78_148";
+    item.appendChild(icon);
+    const text = new El("span");
+    text.className = "_itemLabel_4ub78_190";
+    text.textContent = label;
+    item.appendChild(text);
+    wrap.appendChild(item);
+    viewport.appendChild(wrap);
+  }
+  return menu;
+};
+/** Press 更多: the column appends its dropdown, and the next scan mirrors the bucket into it. */
+const openMenu = () => {
+  doc.body.appendChild(officialMenu());
+  flushIntervals();
+};
+const closeMenu = () => {
+  menu()?.remove();
+};
+const menu = () => doc.body.querySelector('[class*="moreMenu"]');
+/** The list the dropdown's items sit in. */
+const menuList = () => menu()?.querySelector('[class*="viewport"]') ?? menu();
+/** The rows this plugin mirrored into it, newest first, in the order they are drawn. */
+const menuRows = () => (menuList()?.children ?? []).filter((node) => node.hasAttribute("data-tidy-own"));
+/** The dropdown's own items, the ones the column put there. */
+const officialItems = () =>
+  (menuList()?.children ?? []).filter(
+    (node) => node.classList.contains("_itemWrap_4ub78_90") && node.hasAttribute("data-tidy-own") !== true,
+  );
 /** The update notice, which lives on the body so retiring never has to find it. */
 const notice = () => doc.body.querySelector("[data-tidy-notice]");
 const noticeAction = () => notice()?.querySelector('[class*="notice-action"]') ?? null;
@@ -518,7 +598,7 @@ check(
   rankOrder().join(",") === PANELS.map((p) => p.id).join(","),
   rankOrder().join(","),
 );
-check("an empty bucket renders no 更多 row", more() === null, String(more()));
+check("an empty bucket draws no 更多 row of its own", ownRows().length === 0, "own rows: " + ownRows().length);
 check(
   "rows are grab-enabled in wide mode",
   rows().every((node) => node.classList.contains("dsh-tidy-grab") && node.draggable === true),
@@ -545,11 +625,7 @@ dropOn(moreRow(), 0);
 dragEnd();
 check("dropping on 更多 files the row into the bucket", (stored()?.folded ?? []).join(",") === "plugins", JSON.stringify(stored()?.folded));
 check("a filed row is hidden while the bucket is closed", hiddenIds().join(",") === "plugins", hiddenIds().join(","));
-check(
-  "the bucket row is labelled 更多 and reports collapsed",
-  moreRow().getAttribute("aria-label") === "更多" && moreRow().getAttribute("aria-expanded") === "false",
-  moreRow().getAttribute("aria-label"),
-);
+check("the bucket row is the column's 更多", moreRow() === anchorEl(), String(moreRow() === anchorEl()));
 
 /* ---------- 4. the newest filed row sits on top of the bucket ---------- */
 dragStart("memory");
@@ -562,41 +638,43 @@ check(
   JSON.stringify(stored()?.folded),
 );
 
-/* ---------- 5. 更多 opens a dropdown instead of pushing the list ---------- */
+/* ---------- 5. the bucket rides inside the column's own dropdown ---------- */
 await tick();
 advance(600);
-click(moreRow());
-check("clicking 更多 opens the dropdown", stored()?.open === true, JSON.stringify(stored()));
+openMenu();
+check(
+  "the dropdown lists the filed rows newest first",
+  menuRows().map((node) => node.getAttribute("data-tidy-id")).join(",") === "memory,plugins",
+  menuRows().map((node) => node.getAttribute("data-tidy-id")).join(","),
+);
 check(
   "the filed rows stay out of the column",
   hiddenIds().slice().sort().join(",") === "memory,plugins",
   hiddenIds().join(","),
 );
 check(
-  "the dropdown lists the filed rows newest first",
-  menuRows().map((node) => node.getAttribute("data-tidy-id")).join(",") === "memory,plugins",
-  String(menu() !== null),
+  "the column's own items keep their place under the filed rows",
+  officialItems().length === 2 &&
+    menuList().children.indexOf(officialItems()[0]) > menuList().children.indexOf(menuRows()[1]),
+  "own items: " + officialItems().length,
 );
 check(
-  "the dropdown rows are draggable like any other row",
+  "a mirrored row is draggable like any other row",
   menuRows().length === 2 && menuRows().every((node) => node.draggable === true && node.classList.contains("dsh-tidy-grab")),
   String(menuRows().length),
 );
 check(
-  "the dropdown is a menu on the body, so the column cannot clip it",
-  menu()?.parent === doc.body && menu()?.getAttribute("role") === "menu",
-  String(menu()?.parent === doc.body),
-);
-check(
-  "the dropdown rows are menu items carrying the row's own icon and label",
-  menuRows().every(
-    (node) =>
-      node.getAttribute("role") === "menuitem" &&
-      node.querySelector('[class*="panel-icon"]') !== null &&
-      node.querySelector('[class*="panel-label"]')?.textContent ===
-        (rowOf(node.getAttribute("data-tidy-id"))?.getAttribute("aria-label") ?? ""),
-  ),
-  menuRows().map((node) => node.querySelector('[class*="panel-label"]')?.textContent).join(","),
+  "a mirrored row is one of the dropdown's items, carrying the row's own icon and label",
+  menuRows().every((node) => {
+    const item = node.querySelector('[role="menuitem"]');
+    const real = rowOf(node.getAttribute("data-tidy-id"));
+    return (
+      item !== null &&
+      item.querySelector('[class*="itemIcon"]') !== null &&
+      item.querySelector('[class*="itemLabel"]')?.textContent === real?.getAttribute("aria-label")
+    );
+  }),
+  menuRows().map((node) => node.querySelector('[class*="itemLabel"]')?.textContent).join(","),
 );
 dragStartOn(menuRows()[0]);
 dragOver(rowOf("skills"), 0);
@@ -605,7 +683,7 @@ dragEnd();
 await tick();
 advance(600);
 check(
-  "a dropdown row dragged onto an ordinary row leaves the bucket",
+  "a mirrored row dragged onto an ordinary row leaves the bucket",
   (stored()?.folded ?? []).length === 1,
   JSON.stringify(stored()?.folded),
 );
@@ -614,29 +692,22 @@ check(
   (stored()?.order ?? []).includes("memory"),
   JSON.stringify(stored()?.order),
 );
+check("the dropdown keeps only the row still filed", menuRows().length === 1, String(menuRows().length));
+closeMenu();
 check(
-  "the dropdown keeps only the row still filed",
-  menuRows().length === 1,
-  String(menuRows().length),
-);
-check("the 更多 row keeps its label while open", moreRow().getAttribute("aria-label") === "更多", moreRow().getAttribute("aria-label"));
-check("the 更多 row reports expanded", moreRow().getAttribute("aria-expanded") === "true", String(moreRow().getAttribute("aria-expanded")));
-check("the 更多 row turns its chevron around", moreRow().classList.contains("dsh-tidy-more-open"), "");
-click(moreRow());
-check(
-  "clicking 更多 again closes the dropdown",
-  stored()?.open === false && menu() === null,
-  String(stored()?.open) + " menu: " + String(menu()),
+  "closing the column's dropdown leaves no mirror behind",
+  menu() === null && hiddenIds().join(",") === "plugins",
+  String(menu() !== null) + " " + hiddenIds().join(","),
 );
 
-/* ---------- 6. a drop does not also click the row it landed on ---------- */
+
 dragStart("skills");
 dragOver(rowOf("purge"), 0);
 dropOn(rowOf("purge"), 0);
 dragEnd();
-const openBefore = stored()?.open;
+const beforeSwallow = JSON.stringify(stored());
 click(moreRow());
-check("the click that follows a drop is swallowed", stored()?.open === openBefore, String(stored()?.open));
+check("the click that follows a drop is swallowed", JSON.stringify(stored()) === beforeSwallow, JSON.stringify(stored()));
 
 /* ---------- 7. dragging a filed row out restores it ---------- */
 await tick();
@@ -660,7 +731,7 @@ check("a stored bucket hides its rows", hiddenIds().join(",") === "purge", hidde
 /* ---------- 8b. a folded id from another profile keeps no empty bucket ---------- */
 boot({ prefs: { order: [], folded: ["ghost-panel"], open: false } });
 check("a folded id that is not on screen hides nothing", hiddenIds().length === 0, hiddenIds().join(","));
-check("a folded id that is not on screen draws no 更多 row", more() === null, String(more()));
+check("a folded id that is not on screen draws no 更多 row of ours", ownRows().length === 0, "own rows: " + ownRows().length);
 
 /* ---------- 9. the host arrangement wins when the watch wakes ---------- */
 boot();
@@ -729,7 +800,7 @@ await tick();
 check("a scroll before the hold cancels the gesture", stored() === null, JSON.stringify(stored()));
 
 /* ---------- 14. the collapsed rail keeps every row and no bucket ---------- */
-boot({ wide: false });
+boot({ wide: false, anchor: false });
 check("the rail keeps every row visible", rows().length === 8 && hiddenIds().length === 0, "rows: " + rows().length);
 check("the rail offers no 更多 row", more() === null, String(more()));
 check("the rail drops the grab affordance", rows().every((node) => !node.classList.contains("dsh-tidy-grab")), "");
@@ -819,7 +890,7 @@ await tick();
 await tick();
 flushRetry();
 await tick();
-check("a missing host route removes the 更多 row", more() === null, String(more() !== null));
+check("a missing host route releases the 更多 row", more() === null || more().hasAttribute("data-tidy-more") === false, String(more()));
 check("a missing host route brings the filed row back", filedNode.style.display === "", String(filedNode.style.display));
 check("a missing host route clears the row order", rows().every((row) => (row.style.order ?? "") === ""), rows().map((row) => row.style.order).join(","));
 check("a missing host route drops the injected stylesheet", ourStyle() === null, String(ourStyle() !== null));
@@ -840,15 +911,13 @@ check("the adopted 更多 still reads 更多 while the bucket is closed", moreFa
 check("更多 stays under the rows it does not hold", Number(more().style.order) > Number(rowOf("plugins").style.order), String(more().style.order));
 /* The drop swallows the click that ends it, exactly as a real drag does. */
 advance(600);
-click(anchorEl());
-check("clicking the adopted 更多 opens the bucket instead of the column's menu", stored()?.open === true, JSON.stringify(stored()));
-check("the adopted 更多 keeps its label while open", moreFace().getAttribute("aria-label") === "更多", String(moreFace().getAttribute("aria-label")));
-check("the adopted 更多 still closes the list", Number(more().style.order) > topOrder(), String(more().style.order));
+openMenu();
 check(
-  "the dropdown sits under the adopted 更多",
+  "the adopted 更多 shows the bucket in the column's own dropdown",
   menuRows().map((node) => node.getAttribute("data-tidy-id")).join(",") === "memory",
   String(menuRows().length),
 );
+check("the column's own items are still in the dropdown", officialItems().length === 2, String(officialItems().length));
 check("the column's own anchor is left in place", anchorEl() !== null, String(anchorEl() !== null));
 watchSupported = false;
 remoteState = null;
@@ -858,7 +927,8 @@ await tick();
 flushRetry();
 await tick();
 check("retiring restores the column's 更多 instead of deleting it", anchorEl() !== null && anchorEl().hasAttribute("data-tidy-more") === false, String(anchorEl() !== null) + "/" + String(anchorEl()?.hasAttribute("data-tidy-more")));
-check("retiring clears the adopted expand state", anchorEl().getAttribute("aria-expanded") === null, String(anchorEl().getAttribute("aria-expanded")));
+check("retiring takes the mirrored rows back out of the dropdown", menuRows().length === 0, String(menuRows().length));
+check("retiring leaves the column's own items alone", officialItems().length === 2, String(officialItems().length));
 
 /* ---------- 18. the bucket row is a target, never a dragged row ---------- */
 boot({ anchor: true });
@@ -867,9 +937,10 @@ dragOver(rowOf("skills"), 385);
 dropOn(rowOf("skills"), 385);
 check("dragging the 更多 row moves nothing", stored() === null, JSON.stringify(stored()));
 
-boot({ anchor: true, prefs: { order: [], folded: ["memory", "purge"], open: true } });
+boot({ prefs: { order: [], folded: ["memory", "purge"] } });
 check("更多 closes the list", more().style.order === "8", String(more().style.order));
 check("a filed row leaves the column", hiddenIds().slice().sort().join(",") === "memory,purge", hiddenIds().join(","));
+openMenu();
 check(
   "the dropdown holds every filed row",
   menuRows().map((node) => node.getAttribute("data-tidy-id")).join(",") === "memory,purge",
