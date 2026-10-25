@@ -947,6 +947,23 @@ check(
   String(menuRows().length),
 );
 
+/* Moving one mirror onto another has to move it in the menu as well, or the drop
+   looks like it did nothing. */
+dragStartOn(menuRows()[0]);
+dragOver(menuRows()[1], 130);
+dropOn(menuRows()[1], 130);
+advance(600);
+check(
+  "reordering the bucket reorders the dropdown too",
+  menuRows().map((node) => node.getAttribute("data-tidy-id")).join(",") === "purge,memory",
+  menuRows().map((node) => node.getAttribute("data-tidy-id")).join(","),
+);
+check(
+  "the reordered bucket is what gets stored",
+  (stored()?.folded ?? []).join(",") === "purge,memory",
+  JSON.stringify(stored()),
+);
+
 for (const r of results) console.log((r.pass ? "PASS " : "FAIL ") + r.name + "  ->  " + r.detail);
 const failed = results.filter((r) => !r.pass);
 console.log(failed.length === 0 ? "\nALL PASS (" + results.length + ")" : "\nFAILED " + failed.length);

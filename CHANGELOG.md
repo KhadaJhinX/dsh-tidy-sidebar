@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1 — 2026-10-25
+
+- Rows inside the dropdown can be dragged again: the drop target is read from the drop itself instead of a hover state the browser wipes first, and the drop line is drawn on the mirrored rows too.
+
 ## 0.3.0 — 2026-10-25
 
 - Hands 更多 back to the column: the plugin no longer draws its own dropdown, it mirrors the filed rows into the column's own menu, newest first, so the column's items (浏览更多插件, 创建你的插件) are visible again.
