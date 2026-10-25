@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.6 — 2026-10-25
+
+- The column's own dropdown actions now move: the dropdown draws plain copies of them that this plugin owns, so a drag is never cancelled by the column re-rendering the item under the pointer, and pressing a copy presses the item it stands for so navigation is unchanged.
+
 ## 0.3.5 — 2026-10-25
 
 - Releasing a dropdown item now moves it: the drag lands from the drag end when the browser never delivers the drop, and only the escape key cancels one, because a browser also reports an undelivered drop as a cancel. An item move also starts from the order the dropdown is showing, so passing over another item no longer drops it.

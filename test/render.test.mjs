@@ -218,6 +218,10 @@ class El {
     list.push(fn);
     this.listeners.set(type, list);
   }
+  /** The element's own press, the way a programmatic click reaches a handler on it. */
+  click() {
+    for (const fn of [...(this.listeners.get("click") ?? [])]) fn(baseEvent(this, {}));
+  }
   append(...nodes) {
     for (const node of nodes) this.appendChild(node);
   }
@@ -528,9 +532,14 @@ const menu = () => doc.body.querySelector('[class*="moreMenu"]');
 /** The list the dropdown's items sit in. */
 const menuList = () => menu()?.querySelector('[class*="viewport"]') ?? menu();
 /** The rows this plugin mirrored into it, newest first, in the order they are drawn. */
-const menuRows = () => (menuList()?.children ?? []).filter((node) => node.hasAttribute("data-tidy-own"));
+const menuRows = () =>
+  (menuList()?.children ?? []).filter(
+    (node) => node.hasAttribute("data-tidy-own") && node.hasAttribute("data-tidy-id"),
+  );
 /** The dropdown's own items, the ones the column put there. */
-const officialItems = () =>
+const officialItems = () => (menuList()?.children ?? []).filter((node) => node.hasAttribute("data-tidy-item"));
+/** The column's own item wrappers, which the plugin keeps hidden behind the copies it draws. */
+const officialOriginals = () =>
   (menuList()?.children ?? []).filter(
     (node) => node.classList.contains("_itemWrap_4ub78_90") && node.hasAttribute("data-tidy-own") !== true,
   );
@@ -700,6 +709,23 @@ check(
   "an item drop numbers every item the dropdown shows",
   (stored()?.items ?? []).join(",") === "item:创建你的插件,item:浏览更多插件",
   JSON.stringify(stored()?.items),
+);
+check(
+  "the column's own items are drawn as copies, with the originals kept but hidden",
+  officialItems().length === 2 && officialOriginals().every((node) => node.style.display === "none"),
+  String(officialItems().length) + " " + officialOriginals().map((node) => node.style.display).join(","),
+);
+let itemPresses = 0;
+const firstOriginal = officialOriginals().find((node) => node.querySelector('[class*="itemLabel"]')?.textContent === "创建你的插件");
+firstOriginal?.querySelector('[role="menuitem"]')?.addEventListener("click", () => {
+  itemPresses += 1;
+});
+advance(600);
+click(officialItems()[0].querySelector('[role="menuitem"]'));
+check(
+  "pressing a copy presses the item it stands for",
+  itemPresses === 1,
+  String(itemPresses),
 );
 check(
   "the reordered own items keep their new order in the dropdown",
@@ -972,7 +998,11 @@ flushRetry();
 await tick();
 check("retiring restores the column's 更多 instead of deleting it", anchorEl() !== null && anchorEl().hasAttribute("data-tidy-more") === false, String(anchorEl() !== null) + "/" + String(anchorEl()?.hasAttribute("data-tidy-more")));
 check("retiring takes the mirrored rows back out of the dropdown", menuRows().length === 0, String(menuRows().length));
-check("retiring leaves the column's own items alone", officialItems().length === 2, String(officialItems().length));
+check(
+  "retiring puts the column's own items back where they were",
+  officialOriginals().length === 2 && officialOriginals().every((node) => node.style.display !== "none"),
+  String(officialOriginals().length) + " " + officialOriginals().map((node) => node.style.display).join(","),
+);
 
 /* ---------- 18. the bucket row is a target, never a dragged row ---------- */
 boot({ anchor: true });
