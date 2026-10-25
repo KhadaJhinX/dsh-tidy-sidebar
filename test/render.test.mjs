@@ -40,7 +40,7 @@ globalThis.clearInterval = (id) => {
 /** Fire the short timers (long press), never the long retry one. */
 const flushShort = () => {
   for (const [id, timer] of [...timers]) {
-    if (timer.ms > 1000) continue;
+    if (timer.ms > 500) continue;
     timers.delete(id);
     timer.fn();
   }
@@ -48,7 +48,7 @@ const flushShort = () => {
 /** Fire the retry timer so the held watch is attempted again. */
 const flushRetry = () => {
   for (const [id, timer] of [...timers]) {
-    if (timer.ms <= 1000) continue;
+    if (timer.ms <= 500) continue;
     timers.delete(id);
     timer.fn();
   }
