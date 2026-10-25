@@ -66,6 +66,7 @@ const CLASS_STAR = /^\[class\*="(.*)"\]$/;
 const ATTR_ONLY = /^\[([\w-]+)\]$/;
 const TAG_ATTR_EQ = /^([a-zA-Z]+)\[([\w-]+)="(.*)"\]$/;
 const ATTR_EQ = /^\[([\w-]+)="(.*)"\]$/;
+const TAG_ONLY = /^([a-zA-Z]+)$/;
 const matches = (el, selector) => {
   const star = CLASS_STAR.exec(selector);
   if (star !== null) return el.className.includes(star[1]);
@@ -73,6 +74,8 @@ const matches = (el, selector) => {
   if (attr !== null) return el.hasAttribute(attr[1]);
   const equal = ATTR_EQ.exec(selector);
   if (equal !== null) return el.getAttribute(equal[1]) === equal[2];
+  const bare = TAG_ONLY.exec(selector);
+  if (bare !== null) return el.tagName === bare[1].toUpperCase();
   const tagged = TAG_ATTR_EQ.exec(selector);
   if (tagged !== null) return el.tagName === tagged[1].toUpperCase() && el.getAttribute(tagged[2]) === tagged[3];
   throw new Error("unsupported selector: " + selector);
@@ -217,10 +220,6 @@ class El {
     const list = this.listeners.get(type) ?? [];
     list.push(fn);
     this.listeners.set(type, list);
-  }
-  /** The element's own press, the way a programmatic click reaches a handler on it. */
-  click() {
-    for (const fn of [...(this.listeners.get("click") ?? [])]) fn(baseEvent(this, {}));
   }
   append(...nodes) {
     for (const node of nodes) this.appendChild(node);
@@ -371,6 +370,7 @@ const ctx = {
 };
 let doc = null;
 let column = null;
+let winStub = null;
 function boot({ wide = true, prefs = null, anchor = true } = {}) {
   for (const dispose of disposers.splice(0)) dispose();
   intervals.clear();
@@ -443,8 +443,8 @@ function boot({ wide = true, prefs = null, anchor = true } = {}) {
       const at = list.indexOf(fn);
       if (at >= 0) list.splice(at, 1);
     },
-    emit: (type) => {
-      for (const fn of [...(windowListeners.get(type) ?? [])]) fn();
+    emit: (type, event) => {
+      for (const fn of [...(windowListeners.get(type) ?? [])]) fn(event);
     },
     __ModuleLoader__: {
       load({ factory }) {
@@ -454,6 +454,7 @@ function boot({ wide = true, prefs = null, anchor = true } = {}) {
       },
     },
   };
+  winStub = win;
   new Function("window", "document", "console", code)(win, doc, console);
   exported.apply(ctx);
   return exported;
@@ -532,14 +533,9 @@ const menu = () => doc.body.querySelector('[class*="moreMenu"]');
 /** The list the dropdown's items sit in. */
 const menuList = () => menu()?.querySelector('[class*="viewport"]') ?? menu();
 /** The rows this plugin mirrored into it, newest first, in the order they are drawn. */
-const menuRows = () =>
-  (menuList()?.children ?? []).filter(
-    (node) => node.hasAttribute("data-tidy-own") && node.hasAttribute("data-tidy-id"),
-  );
+const menuRows = () => (menuList()?.children ?? []).filter((node) => node.hasAttribute("data-tidy-own"));
 /** The dropdown's own items, the ones the column put there. */
-const officialItems = () => (menuList()?.children ?? []).filter((node) => node.hasAttribute("data-tidy-item"));
-/** The column's own item wrappers, which the plugin keeps hidden behind the copies it draws. */
-const officialOriginals = () =>
+const officialItems = () =>
   (menuList()?.children ?? []).filter(
     (node) => node.classList.contains("_itemWrap_4ub78_90") && node.hasAttribute("data-tidy-own") !== true,
   );
@@ -616,7 +612,7 @@ check("the arrangement is written to the host", posted.length === 1 && posted[0]
 dragStart("plugins");
 check("a drag in flight reveals the 更多 drop target", more() !== null, String(more()));
 dragOver(moreRow(), 0);
-check("dragging onto 更多 highlights the whole row", moreRow().classList.contains("dsh-tidy-drop-into"), "");
+check("dragging onto 更多 highlights the row itself", moreFace().classList.contains("dsh-tidy-drop-into"), moreFace().className);
 dropOn(moreRow(), 0);
 dragEnd();
 check("dropping on 更多 files the row into the bucket", (stored()?.folded ?? []).join(",") === "plugins", JSON.stringify(stored()?.folded));
@@ -678,84 +674,74 @@ check(
   menuRows().map((node) => node.getAttribute("data-tidy-item")).join(","),
 );
 check(
-  "the column's own items are draggable too",
+  "the column's own items are left as the column made them",
   officialItems().length === 2 &&
     officialItems().every(
       (node) =>
-        node.draggable === true &&
-        node.classList.contains("dsh-tidy-grab") &&
-        String(node.getAttribute("data-tidy-item")).startsWith("item:"),
-    ),
-  officialItems().map((node) => node.getAttribute("data-tidy-item")).join(","),
+        node.draggable !== true &&
+        node.classList.contains("dsh-tidy-grab") === false &&
+        node.hasAttribute("data-tidy-item") === false,
+    ) &&
+    officialItems().map((node) => node.querySelector('[class*="itemLabel"]')?.textContent).join(",") === "浏览更多插件,创建你的插件",
+  officialItems().map((node) => node.querySelector('[class*="itemLabel"]')?.textContent).join(","),
 );
-dragStartOn(officialItems()[1]);
+dragStart("skills");
 dragOver(officialItems()[0], 0);
 check(
-  "an own item shows the same mark as a row when it is a drop target",
-  officialItems()[0].classList.contains("dsh-tidy-drop-before") &&
-    officialItems()[0].querySelector('[role="menuitem"]') !== null,
-  officialItems()[0].className,
+  "aiming at the column's own items marks the bucket they would file into",
+  menu()?.classList.contains("dsh-tidy-drop-into") === true &&
+    moreFace().classList.contains("dsh-tidy-drop-into") === true &&
+    officialItems().every((node) => node.classList.contains("dsh-tidy-drop-into") === false),
+  menu()?.className,
 );
 dropOn(officialItems()[0], 0);
 dragEnd();
+check(
+  "dropping on the column's own items files the row away instead of moving theirs",
+  (stored()?.folded ?? []).join(",") === "skills,memory,plugins" && (stored()?.order ?? []).includes("skills") === false,
+  JSON.stringify(stored()),
+);
+/* put the row back where the following sections expect it */
+dragStartOn(menuRows()[0]);
+dragOver(rowOf("purge"), 105);
+dropOn(rowOf("purge"), 105);
+dragEnd();
 await tick();
 advance(600);
+check("the bucket is whole again", (stored()?.folded ?? []).join(",") === "memory,plugins", JSON.stringify(stored()?.folded));
+
+const beforeEscape = JSON.stringify(stored());
+dragStartOn(menuRows()[1]);
+dragOver(menuRows()[0], 0);
 check(
-  "dropping one own item on another ranks it first",
-  (stored()?.items ?? [])[0] === "item:创建你的插件",
-  JSON.stringify(stored()?.items),
+  "a dropdown row carries its mark on the element a column row carries it on",
+  menuRows()[0].querySelector("button").classList.contains("dsh-tidy-drop-before") === true &&
+    menuRows()[0].classList.contains("dsh-tidy-drop-before") === false,
+  menuRows()[0].className,
 );
+pressEscape();
+dragEnd();
 check(
-  "an item drop numbers every item the dropdown shows",
-  (stored()?.items ?? []).join(",") === "item:创建你的插件,item:浏览更多插件",
-  JSON.stringify(stored()?.items),
-);
-check(
-  "the column's own items are drawn as copies, with the originals kept but hidden",
-  officialItems().length === 2 && officialOriginals().every((node) => node.style.display === "none"),
-  String(officialItems().length) + " " + officialOriginals().map((node) => node.style.display).join(","),
-);
-let itemPresses = 0;
-const firstOriginal = officialOriginals().find((node) => node.querySelector('[class*="itemLabel"]')?.textContent === "创建你的插件");
-firstOriginal?.querySelector('[role="menuitem"]')?.addEventListener("click", () => {
-  itemPresses += 1;
-});
-advance(600);
-click(officialItems()[0].querySelector('[role="menuitem"]'));
-check(
-  "pressing a copy presses the item it stands for",
-  itemPresses === 1,
-  String(itemPresses),
-);
-check(
-  "the reordered own items keep their new order in the dropdown",
-  officialItems()
-    .map((node) => node.getAttribute("data-tidy-item"))
-    .join(",") === "item:创建你的插件,item:浏览更多插件",
-  officialItems().map((node) => node.getAttribute("data-tidy-item")).join(","),
+  "escape cancels a drag without moving anything",
+  JSON.stringify(stored()) === beforeEscape,
+  JSON.stringify(stored()?.folded),
 );
 
-dragStartOn(officialItems()[1]);
-dragOver(officialItems()[0], 0);
+dragStartOn(menuRows()[0]);
+dragOver(rowOf("skills"), 0);
 dragEndUndelivered();
 await tick();
 advance(600);
 check(
-  "an item drag the browser never dropped still lands",
-  (stored()?.items ?? []).join(",") === "item:浏览更多插件,item:创建你的插件",
-  JSON.stringify(stored()?.items),
+  "a mirrored row the browser never dropped still lands where it was aimed",
+  (stored()?.folded ?? []).join(",") === "plugins" && (stored()?.order ?? []).includes("memory") === true,
+  JSON.stringify(stored()),
 );
-dragStartOn(officialItems()[1]);
-dragOver(officialItems()[0], 0);
-pressEscape();
-dragEndUndelivered();
-await tick();
-advance(600);
-check(
-  "escape cancels an item drag instead of landing it",
-  (stored()?.items ?? []).join(",") === "item:浏览更多插件,item:创建你的插件",
-  JSON.stringify(stored()?.items),
-);
+dragStart("memory");
+dragOver(moreRow(), 0);
+dropOn(moreRow(), 0);
+dragEnd();
+check("the bucket is whole again before the next section", (stored()?.folded ?? []).join(",") === "memory,plugins", JSON.stringify(stored()?.folded));
 
 dragStartOn(menuRows()[0]);
 dragOver(rowOf("skills"), 0);
@@ -827,6 +813,20 @@ check(
   rankOrder().join(","),
 );
 check("adopting a host arrangement costs no extra read", prefsReads === 0, "reads: " + prefsReads + " :: " + fetchLog.join(" | "));
+
+/* ---------- 9b. another tab of this origin writes: the page follows at once ---------- */
+boot();
+check("a page starts from its own copy", rankOrder()[0] !== "purge", rankOrder().join(","));
+winStub.emit("storage", { key: STORE_KEY, newValue: JSON.stringify({ order: ["purge"], folded: [] }) });
+check(
+  "a write from another tab is adopted without asking the host",
+  rankOrder()[0] === "purge",
+  rankOrder().join(","),
+);
+winStub.emit("storage", { key: "unrelated", newValue: "x" });
+check("a write to another key is ignored", rankOrder()[0] === "purge", rankOrder().join(","));
+winStub.emit("storage", { key: STORE_KEY, newValue: "not json" });
+check("an unreadable copy is ignored instead of throwing", rankOrder()[0] === "purge", rankOrder().join(","));
 
 /* ---------- 10. a blank host receives the local arrangement ---------- */
 boot();
@@ -924,6 +924,16 @@ doc.hidden = false;
 doc.emit("visibilitychange");
 await tick();
 check("a page shown again fetches what it missed", rankOrder()[0] === "memory", rankOrder().join(","));
+/* a page that took the Host's copy must not put it back when the Host is deliberately emptied */
+posted.length = 0;
+setRemote({ order: [], folded: [], items: [] });
+flushRetry();
+await tick();
+check(
+  "emptying the host clears a page that took its copy",
+  (stored()?.order ?? []).length === 0 && posted.length === 0,
+  JSON.stringify({ stored: stored(), posted: posted.length }),
+);
 
 /* ---------- 15. a reload of the column is re-decorated ---------- */
 boot();
@@ -998,11 +1008,7 @@ flushRetry();
 await tick();
 check("retiring restores the column's 更多 instead of deleting it", anchorEl() !== null && anchorEl().hasAttribute("data-tidy-more") === false, String(anchorEl() !== null) + "/" + String(anchorEl()?.hasAttribute("data-tidy-more")));
 check("retiring takes the mirrored rows back out of the dropdown", menuRows().length === 0, String(menuRows().length));
-check(
-  "retiring puts the column's own items back where they were",
-  officialOriginals().length === 2 && officialOriginals().every((node) => node.style.display !== "none"),
-  String(officialOriginals().length) + " " + officialOriginals().map((node) => node.style.display).join(","),
-);
+check("retiring leaves the column's own items alone", officialItems().length === 2, String(officialItems().length));
 
 /* ---------- 18. the bucket row is a target, never a dragged row ---------- */
 boot({ anchor: true });

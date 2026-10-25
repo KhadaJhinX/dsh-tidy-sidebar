@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.7 — 2026-10-25
+
+- The dropdown's own actions (浏览更多插件, 创建你的插件) stay at the bottom and can no longer be dragged, so 更多 is always the last thing in the column and its own actions are always the last thing in the dropdown; dropping onto them files the row into the bucket. The drop mark is now the same inset line everywhere — the column, the dropdown and the 更多 row itself — and the row you picked up fades on a touch drag too. An arrangement emptied on the Host is obeyed instead of being refilled, a page shown again fetches what it missed, and a change made in another tab of the same browser arrives at once.
+
 ## 0.3.6 — 2026-10-25
 
 - The column's own dropdown actions now move: the dropdown draws plain copies of them that this plugin owns, so a drag is never cancelled by the column re-rendering the item under the pointer, and pressing a copy presses the item it stands for so navigation is unchanged.

@@ -97,28 +97,28 @@ async function call(method, path, body) {
 let got = await call("GET", "/tidy-sidebar/prefs");
 check(
   "an empty home answers an empty arrangement",
-  got.status === 200 && JSON.stringify(body(got.json)) === JSON.stringify({ order: [], folded: [], items: [] }),
+  got.status === 200 && JSON.stringify(body(got.json)) === JSON.stringify({ order: [], folded: [] }),
   got.raw,
 );
 
 got = await call("POST", "/tidy-sidebar/prefs", JSON.stringify({ order: ["skills", "plugins"], folded: ["purge"], junk: 1 }));
 check(
   "a POST stores only the three known fields",
-  got.status === 200 && JSON.stringify(body(got.json)) === JSON.stringify({ order: ["skills", "plugins"], folded: ["purge"], items: [] }),
+  got.status === 200 && JSON.stringify(body(got.json)) === JSON.stringify({ order: ["skills", "plugins"], folded: ["purge"] }),
   got.raw,
 );
 const file = join(home, "tidy-sidebar", "panel-prefs.json");
 check("the arrangement lands under the DSH home", existsSync(file), file);
 check(
   "the file holds exactly what the client sent",
-  JSON.stringify(JSON.parse(readFileSync(file, "utf8"))) === JSON.stringify({ order: ["skills", "plugins"], folded: ["purge"], items: [] }),
+  JSON.stringify(JSON.parse(readFileSync(file, "utf8"))) === JSON.stringify({ order: ["skills", "plugins"], folded: ["purge"] }),
   readFileSync(file, "utf8"),
 );
 
 got = await call("GET", "/tidy-sidebar/prefs");
 check(
   "the next GET reads the stored arrangement back",
-  JSON.stringify(body(got.json)) === JSON.stringify({ order: ["skills", "plugins"], folded: ["purge"], items: [] }),
+  JSON.stringify(body(got.json)) === JSON.stringify({ order: ["skills", "plugins"], folded: ["purge"] }),
   got.raw,
 );
 
@@ -140,7 +140,7 @@ check("the order list is capped at 256 ids", got.status === 200 && got.json.orde
 got = await call("POST", "/tidy-sidebar/prefs", JSON.stringify({ order: [1, null, "ok"], folded: "nope", open: "yes" }));
 check(
   "non-string ids are dropped and folded is not an array",
-  JSON.stringify(body(got.json)) === JSON.stringify({ order: ["ok"], folded: [], items: [] }),
+  JSON.stringify(body(got.json)) === JSON.stringify({ order: ["ok"], folded: [] }),
   got.raw,
 );
 
