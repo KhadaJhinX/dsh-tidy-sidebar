@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.4 — 2026-10-25
+
+- The drop mark inside the dropdown is now drawn once: the wrapper around a mirrored row no longer also paints the square line it used to stack under the item's rounded one, so a dropdown drop looks exactly like a drop in the column.
+
 ## 0.3.3 — 2026-10-25
 
 - An emptied Host arrangement is adopted instead of being refilled by whichever page still holds the old copy, a page shown again fetches what it missed while it was hidden, a drag that loses its drop target still lands, and moving one dropdown item past another no longer drops the item it passed over.
