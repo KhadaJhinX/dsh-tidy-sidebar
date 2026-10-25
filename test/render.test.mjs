@@ -694,6 +694,11 @@ check(
   JSON.stringify(stored()?.items),
 );
 check(
+  "an item drop numbers every item the dropdown shows",
+  (stored()?.items ?? []).join(",") === "item:创建你的插件,item:浏览更多插件",
+  JSON.stringify(stored()?.items),
+);
+check(
   "the reordered own items keep their new order in the dropdown",
   officialItems()
     .map((node) => node.getAttribute("data-tidy-item"))
@@ -790,6 +795,28 @@ check(
   JSON.stringify(posted.map((body) => body.order)),
 );
 
+/* ---------- 10b. a host emptied on purpose is adopted, not refilled ---------- */
+boot({ prefs: { order: ["skills"], folded: [], items: [] } });
+await tick();
+watchSupported = true;
+setRemote({ order: [], folded: [], items: [] });
+flushRetry();
+await tick();
+check(
+  "the first blank host is given the local arrangement",
+  posted.length === 1 && (posted[0].order ?? []).join(",") === "skills",
+  JSON.stringify(posted.map((body) => body.order)),
+);
+/* the same page, later: the host file was deleted, which is how a reset is asked for */
+posted.length = 0;
+setRemote({ order: [], folded: [], items: [] });
+await tick();
+check(
+  "a host emptied after the upload is adopted instead of being refilled",
+  posted.length === 0 && (stored()?.order ?? []).length === 0,
+  JSON.stringify({ posted: posted.length, stored: stored() }),
+);
+
 /* ---------- 11. a host without the route leaves the arrangement alone ---------- */
 boot();
 dragStart("purge");
@@ -829,6 +856,23 @@ boot({ wide: false, anchor: false });
 check("the rail keeps every row visible", rows().length === 8 && hiddenIds().length === 0, "rows: " + rows().length);
 check("the rail offers no 更多 row", more() === null, String(more()));
 check("the rail drops the grab affordance", rows().every((node) => !node.classList.contains("dsh-tidy-grab")), "");
+
+/* ---------- 14b. a page shown again fetches what it missed ---------- */
+boot({ prefs: { order: ["plugins"], folded: [], items: [] } });
+await tick();
+watchSupported = true;
+setRemote({ order: ["skills"], folded: [], items: [] });
+flushRetry();
+await tick();
+check("the page starts from the host arrangement", rankOrder()[0] === "skills", rankOrder().join(","));
+doc.hidden = true;
+/* the host moved on while this page was in the background and no watch was held for it */
+remoteState = { order: ["memory"], folded: [], items: [] };
+revisionState += 1;
+doc.hidden = false;
+doc.emit("visibilitychange");
+await tick();
+check("a page shown again fetches what it missed", rankOrder()[0] === "memory", rankOrder().join(","));
 
 /* ---------- 15. a reload of the column is re-decorated ---------- */
 boot();

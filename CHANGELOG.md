@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.3 — 2026-10-25
+
+- An emptied Host arrangement is adopted instead of being refilled by whichever page still holds the old copy, a page shown again fetches what it missed while it was hidden, a drag that loses its drop target still lands, and moving one dropdown item past another no longer drops the item it passed over.
+
 ## 0.3.2 — 2026-10-25
 
 - The dropdown's own items (browse, create) can now be dragged like the rows, and their order is stored with the rest of the arrangement. The drop marker inside the dropdown is the same self-fitting inset line the column uses, and the update notice is gone.
