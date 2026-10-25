@@ -39,6 +39,7 @@ if (dryRun) {
 }
 
 manifest.version = next;
+const manifestSource = readFileSync(manifestPath, "utf8");
 writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
 
 // The browser half carries the version it was built for, so a page that is still
@@ -53,13 +54,22 @@ if (stamped !== clientSource) writeFileSync(clientPath, stamped, "utf8");
 
 const today = new Date().toISOString().slice(0, 10);
 const existing = readFileSync(changelogPath, "utf8").replace(/^\uFEFF/, "");
+const changelogSource = readFileSync(changelogPath, "utf8");
 const heading = "# Changelog\n\n";
 const body = existing.startsWith(heading) ? existing.slice(heading.length) : existing;
 writeFileSync(changelogPath, `${heading}## ${next} — ${today}\n\n- ${note ?? `Release ${next}.`}\n\n${body}`, "utf8");
 
+// A failing suite must not leave the tree half-bumped, so put the files back first.
 console.log("release: running the test harnesses");
-run(process.execPath, ["test/render.test.mjs"]);
-run(process.execPath, ["test/host.test.mjs"]);
+try {
+	run(process.execPath, ["test/render.test.mjs"]);
+	run(process.execPath, ["test/host.test.mjs"]);
+} catch (error) {
+	writeFileSync(manifestPath, manifestSource, "utf8");
+	writeFileSync(clientPath, clientSource, "utf8");
+	writeFileSync(changelogPath, changelogSource, "utf8");
+	throw new Error(`release: ${next} was not released, the tree is unchanged\n${error.stdout ?? error.message}`);
+}
 
 console.log("release: committing and pushing");
 run("git", ["add", "-A"]);

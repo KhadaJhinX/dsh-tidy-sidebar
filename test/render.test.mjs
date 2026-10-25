@@ -213,8 +213,9 @@ let prefsReads = 0;
 let watchRequests = 0;
 /** What the Host reports as the installed bundle; changes when an update lands. */
 let buildState = "build-1";
-/** The version the Host reports as installed; a page compares it with its own. */
-const bundleVersion = "0.2.3";
+/** The version the page itself carries, read from the bundle so a release cannot drift from it. */
+const bundleVersion = /const BUNDLE_VERSION = "([^"]+)";/.exec(code)?.[1];
+if (bundleVersion === void 0) throw new Error("render test: the bundle has no BUNDLE_VERSION");
 let versionState = bundleVersion;
 /** Pages this tab asked to reload; the bundle reloads at most once per build. */
 const reloads = [];
@@ -474,8 +475,19 @@ const fireOn = (node, type, event) => {
 };
 const dragStartNode = (node) =>
   fire("dragstart", baseEvent(node, { dataTransfer: { setData() {}, effectAllowed: "", dropEffect: "" } }));
+/** Walk up to the element a delegated listener sits on, the way a bubbling event would. */
+const under = (node, host) => {
+  let cursor = node;
+  while (cursor != null) {
+    if (cursor === host) return true;
+    cursor = cursor.parent;
+  }
+  return false;
+};
 const fire = (type, event) => {
-  for (const fn of column.listeners.get(type) ?? []) fn(event);
+  const menuEl = menu();
+  const host = menuEl !== null && under(event.target, menuEl) ? menuEl : column;
+  for (const fn of host.listeners.get(type) ?? []) fn(event);
 };
 const baseEvent = (target, extra) => ({
   target,
@@ -483,6 +495,8 @@ const baseEvent = (target, extra) => ({
   stopPropagation() {},
   ...extra,
 });
+const dragStartOn = (node) =>
+  fire("dragstart", baseEvent(node, { dataTransfer: { setData() {}, effectAllowed: "", dropEffect: "" } }));
 const dragStart = (id) =>
   fire("dragstart", baseEvent(rowOf(id), { dataTransfer: { setData() {}, effectAllowed: "", dropEffect: "" } }));
 const dragOver = (target, clientY) => fire("dragover", baseEvent(target, { clientY, dataTransfer: { dropEffect: "" } }));
@@ -583,6 +597,27 @@ check(
         (rowOf(node.getAttribute("data-tidy-id"))?.getAttribute("aria-label") ?? ""),
   ),
   menuRows().map((node) => node.querySelector('[class*="panel-label"]')?.textContent).join(","),
+);
+dragStartOn(menuRows()[0]);
+dragOver(rowOf("skills"), 0);
+dropOn(rowOf("skills"), 0);
+dragEnd();
+await tick();
+advance(600);
+check(
+  "a dropdown row dragged onto an ordinary row leaves the bucket",
+  (stored()?.folded ?? []).length === 1,
+  JSON.stringify(stored()?.folded),
+);
+check(
+  "the row it was dropped on lands after it",
+  (stored()?.order ?? []).includes("memory"),
+  JSON.stringify(stored()?.order),
+);
+check(
+  "the dropdown keeps only the row still filed",
+  menuRows().length === 1,
+  String(menuRows().length),
 );
 check("the 更多 row keeps its label while open", moreRow().getAttribute("aria-label") === "更多", moreRow().getAttribute("aria-label"));
 check("the 更多 row reports expanded", moreRow().getAttribute("aria-expanded") === "true", String(moreRow().getAttribute("aria-expanded")));

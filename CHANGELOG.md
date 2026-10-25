@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.4 — 2026-10-25
+
+- The rows inside the 更多 dropdown drag again: 0.2.3 moved the dropdown onto the body, which took it out of the element the drag listeners were bound to, so the listeners now follow it there.
+
+## 0.2.4 — 2026-10-25
+
+- The rows inside the 更多 dropdown drag again: the dropdown moved to the body in 0.2.3, which left it outside the column the drag listeners were bound to. The same listeners are now bound to the dropdown as well, so a filed row can be reordered inside the menu and dragged back out onto an ordinary row.
+
 ## 0.2.3 — 2026-10-24
 
 - The 更多 dropdown is now drawn the way the column's own menu is: a frosted surface on the body, 16px corners, 34px items carrying each row's own icon and label, and it stays glued to its row while the page scrolls.
