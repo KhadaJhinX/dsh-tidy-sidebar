@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.5 — 2026-10-25
+
+- Releasing a dropdown item now moves it: the drag lands from the drag end when the browser never delivers the drop, and only the escape key cancels one, because a browser also reports an undelivered drop as a cancel. An item move also starts from the order the dropdown is showing, so passing over another item no longer drops it.
+
 ## 0.3.4 — 2026-10-25
 
 - The drop mark inside the dropdown is now drawn once: the wrapper around a mirrored row no longer also paints the square line it used to stack under the item's rounded one, so a dropdown drop looks exactly like a drop in the column.

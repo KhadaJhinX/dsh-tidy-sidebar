@@ -415,8 +415,8 @@ function boot({ wide = true, prefs = null, anchor = true } = {}) {
       const at = list.indexOf(fn);
       if (at >= 0) list.splice(at, 1);
     },
-    emit: (type) => {
-      for (const fn of documentListeners.get(type) ?? []) fn();
+    emit: (type, event) => {
+      for (const fn of [...(documentListeners.get(type) ?? [])]) fn(event);
     },
   };
   column = buildColumn({
@@ -567,6 +567,9 @@ const dragOver = (target, clientY) => fire("dragover", baseEvent(target, { clien
 const topOrder = () => rows().reduce((top, row) => Math.max(top, Number(row.style.order ?? 0)), 0);
 const dropOn = (target, clientY) => fire("drop", baseEvent(target, { clientY, dataTransfer: { dropEffect: "" } }));
 const dragEnd = () => fire("dragend", baseEvent(column, {}));
+/** A drag the browser ended without ever delivering a drop, which is what a reorder does. */
+const dragEndUndelivered = () => fire("dragend", baseEvent(column, { dataTransfer: { dropEffect: "none" } }));
+const pressEscape = () => doc.emit("keydown", { key: "Escape" });
 const click = (target) => fire("click", baseEvent(target, {}));
 const pointer = (type, target, extra) =>
   fire(type, baseEvent(target, { pointerType: "touch", clientX: 60, clientY: 110, cancelable: true, ...extra }));
@@ -704,6 +707,28 @@ check(
     .map((node) => node.getAttribute("data-tidy-item"))
     .join(",") === "item:创建你的插件,item:浏览更多插件",
   officialItems().map((node) => node.getAttribute("data-tidy-item")).join(","),
+);
+
+dragStartOn(officialItems()[1]);
+dragOver(officialItems()[0], 0);
+dragEndUndelivered();
+await tick();
+advance(600);
+check(
+  "an item drag the browser never dropped still lands",
+  (stored()?.items ?? []).join(",") === "item:浏览更多插件,item:创建你的插件",
+  JSON.stringify(stored()?.items),
+);
+dragStartOn(officialItems()[1]);
+dragOver(officialItems()[0], 0);
+pressEscape();
+dragEndUndelivered();
+await tick();
+advance(600);
+check(
+  "escape cancels an item drag instead of landing it",
+  (stored()?.items ?? []).join(",") === "item:浏览更多插件,item:创建你的插件",
+  JSON.stringify(stored()?.items),
 );
 
 dragStartOn(menuRows()[0]);
