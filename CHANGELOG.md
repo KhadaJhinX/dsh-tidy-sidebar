@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.12 — 2026-10-26
+
+- On a phone the 更多 dropdown opens on top of the sidebar drawer instead of behind it.
+
+## 0.3.11 — 2026-10-26
+
+- On a phone, 更多 no longer opens behind the sidebar drawer. The mobile shell turns the column into a drawer and lifts it above every normal layer (dsh-pocket puts it at z-index 1200), which left the dropdown — portalled to the page at 1100 — painted behind the drawer, with only a sliver showing past its edge. The dropdown is lifted to 1300, still below the fixed banners and toasts that must stay on top. Nothing changes on the desktop, where the drawer never exists.
+
 ## 0.3.10 — 2026-10-26
 
 - A row filed into 更多 joins the bottom of the bucket instead of the top, so what you filed last is the last thing listed above the dropdown's own actions (浏览更多插件, 创建你的插件), which still close the list.

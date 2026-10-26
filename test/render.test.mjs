@@ -972,6 +972,13 @@ const filedNode = filedRow();
 check("a filed row keeps the bucket alive", more() !== null, String(more() !== null));
 check("the filed row is hidden while the bucket is closed", filedNode.style.display === "none", String(filedNode.style.display));
 check("the decoration injected its stylesheet", ourStyle() !== null, String(ourStyle() !== null));
+/* A phone drawer outranks the dropdown's own 1100, so the sheet has to lift the list. */
+check(
+  "the stylesheet lifts the dropdown over a mobile drawer",
+  ourStyle().textContent.includes("[class*=\\\"moreMenu\\\"]{z-index:1300 !important}") ||
+    ourStyle().textContent.includes('[class*="moreMenu"]{z-index:1300 !important}'),
+  JSON.stringify(ourStyle().textContent.slice(0, 60)),
+);
 
 /* The Host half goes away: the held watch wakes once, then the route answers 404 twice. */
 watchSupported = false;
