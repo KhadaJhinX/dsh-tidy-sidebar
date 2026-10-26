@@ -532,8 +532,10 @@ const closeMenu = () => {
 const menu = () => doc.body.querySelector('[class*="moreMenu"]');
 /** The list the dropdown's items sit in. */
 const menuList = () => menu()?.querySelector('[class*="viewport"]') ?? menu();
-/** The rows this plugin mirrored into it, newest first, in the order they are drawn. */
+/** The rows this plugin mirrored into it, in bucket order, in the order they are drawn. */
 const menuRows = () => (menuList()?.children ?? []).filter((node) => node.hasAttribute("data-tidy-own"));
+/** The mirror of one filed row, wherever the bucket happens to put it. */
+const mirrorOf = (id) => menuRows().find((node) => node.getAttribute("data-tidy-id") === id) ?? null;
 /** The dropdown's own items, the ones the column put there. */
 const officialItems = () =>
   (menuList()?.children ?? []).filter(
@@ -619,14 +621,14 @@ check("dropping on 更多 files the row into the bucket", (stored()?.folded ?? [
 check("a filed row is hidden while the bucket is closed", hiddenIds().join(",") === "plugins", hiddenIds().join(","));
 check("the bucket row is the column's 更多", moreRow() === anchorEl(), String(moreRow() === anchorEl()));
 
-/* ---------- 4. the newest filed row sits on top of the bucket ---------- */
+/* ---------- 4. the newest filed row sits at the bottom of the bucket ---------- */
 dragStart("memory");
 dragOver(moreRow(), 0);
 dropOn(moreRow(), 0);
 dragEnd();
 check(
-  "the newest filed row goes to the top of the bucket",
-  (stored()?.folded ?? []).join(",") === "memory,plugins",
+  "the newest filed row goes to the bottom of the bucket",
+  (stored()?.folded ?? []).join(",") === "plugins,memory",
   JSON.stringify(stored()?.folded),
 );
 
@@ -635,8 +637,8 @@ await tick();
 advance(600);
 openMenu();
 check(
-  "the dropdown lists the filed rows newest first",
-  menuRows().map((node) => node.getAttribute("data-tidy-id")).join(",") === "memory,plugins",
+  "the dropdown lists the filed rows in bucket order",
+  menuRows().map((node) => node.getAttribute("data-tidy-id")).join(",") === "plugins,memory",
   menuRows().map((node) => node.getAttribute("data-tidy-id")).join(","),
 );
 check(
@@ -698,17 +700,17 @@ dropOn(officialItems()[0], 0);
 dragEnd();
 check(
   "dropping on the column's own items files the row away instead of moving theirs",
-  (stored()?.folded ?? []).join(",") === "skills,memory,plugins" && (stored()?.order ?? []).includes("skills") === false,
+  (stored()?.folded ?? []).join(",") === "plugins,memory,skills" && (stored()?.order ?? []).includes("skills") === false,
   JSON.stringify(stored()),
 );
 /* put the row back where the following sections expect it */
-dragStartOn(menuRows()[0]);
+dragStartOn(mirrorOf("skills"));
 dragOver(rowOf("purge"), 105);
 dropOn(rowOf("purge"), 105);
 dragEnd();
 await tick();
 advance(600);
-check("the bucket is whole again", (stored()?.folded ?? []).join(",") === "memory,plugins", JSON.stringify(stored()?.folded));
+check("the bucket is whole again", (stored()?.folded ?? []).join(",") === "plugins,memory", JSON.stringify(stored()?.folded));
 
 const beforeEscape = JSON.stringify(stored());
 dragStartOn(menuRows()[1]);
@@ -734,14 +736,14 @@ await tick();
 advance(600);
 check(
   "a mirrored row the browser never dropped still lands where it was aimed",
-  (stored()?.folded ?? []).join(",") === "plugins" && (stored()?.order ?? []).includes("memory") === true,
+  (stored()?.folded ?? []).join(",") === "memory" && (stored()?.order ?? []).includes("plugins") === true,
   JSON.stringify(stored()),
 );
 dragStart("memory");
 dragOver(moreRow(), 0);
 dropOn(moreRow(), 0);
 dragEnd();
-check("the bucket is whole again before the next section", (stored()?.folded ?? []).join(",") === "memory,plugins", JSON.stringify(stored()?.folded));
+check("the bucket is whole again before the next section", (stored()?.folded ?? []).join(",") === "memory", JSON.stringify(stored()?.folded));
 
 dragStartOn(menuRows()[0]);
 dragOver(rowOf("skills"), 0);
@@ -751,7 +753,7 @@ await tick();
 advance(600);
 check(
   "a mirrored row dragged onto an ordinary row leaves the bucket",
-  (stored()?.folded ?? []).length === 1,
+  (stored()?.folded ?? []).length === 0,
   JSON.stringify(stored()?.folded),
 );
 check(
@@ -759,11 +761,11 @@ check(
   (stored()?.order ?? []).includes("memory"),
   JSON.stringify(stored()?.order),
 );
-check("the dropdown keeps only the row still filed", menuRows().length === 1, String(menuRows().length));
+check("the dropdown keeps only the row still filed", menuRows().length === 0, String(menuRows().length));
 closeMenu();
 check(
   "closing the column's dropdown leaves no mirror behind",
-  menu() === null && hiddenIds().join(",") === "plugins",
+  menu() === null && hiddenIds().length === 0,
   String(menu() !== null) + " " + hiddenIds().join(","),
 );
 
@@ -778,17 +780,26 @@ check("the click that follows a drop is swallowed", JSON.stringify(stored()) ===
 
 /* ---------- 7. dragging a filed row out restores it ---------- */
 await tick();
-dragStart("memory");
+dragStart("plugins");
+dragOver(moreRow(), 0);
+dropOn(moreRow(), 0);
+dragEnd();
+check("the row this section pulls back out is filed", (stored()?.folded ?? []).join(",") === "plugins", JSON.stringify(stored()?.folded));
+openMenu();
+dragStartOn(mirrorOf("plugins"));
 dragOver(rowOf("purge"), 105);
 dropOn(rowOf("purge"), 105);
 dragEnd();
+await tick();
+advance(600);
 check(
   "dragging a filed row out empties it from the bucket",
-  (stored()?.folded ?? []).join(",") === "plugins",
+  (stored()?.folded ?? []).length === 0,
   JSON.stringify(stored()?.folded),
 );
-check("the restored row is visible again", hiddenIds().join(",") === "plugins", hiddenIds().join(","));
-check("the restored row lands where it was dropped", rankOrder().indexOf("memory") === rankOrder().indexOf("purge") - 1, rankOrder().join(","));
+check("the restored row is visible again", hiddenIds().length === 0, hiddenIds().join(","));
+check("the restored row lands where it was dropped", rankOrder().indexOf("plugins") === rankOrder().indexOf("purge") - 1, rankOrder().join(","));
+closeMenu();
 
 /* ---------- 8. a stored arrangement is applied on the next boot ---------- */
 boot({ prefs: { order: ["skills", "memory"], folded: ["purge"], open: false } });

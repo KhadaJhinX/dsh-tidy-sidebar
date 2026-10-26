@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.10 — 2026-10-26
+
+- File a row at the bottom of the bucket
+
+## 0.3.9 — 2026-10-26
+
+- A row filed into 更多 joins the bottom of the bucket instead of the top, so what you filed last is the last thing listed above the dropdown's own actions (浏览更多插件, 创建你的插件), which still close the list.
+
 ## 0.3.8 — 2026-10-25
 
 - The retry cadence for the held connection is 1 s instead of 1.2 s, so a page whose held request could not be opened still picks up a change made elsewhere within about a second.
