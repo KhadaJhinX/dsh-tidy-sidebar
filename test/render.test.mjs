@@ -541,9 +541,6 @@ const officialItems = () =>
   (menuList()?.children ?? []).filter(
     (node) => node.classList.contains("_itemWrap_4ub78_90") && node.hasAttribute("data-tidy-own") !== true,
   );
-const fireOn = (node, type, event) => {
-  for (const fn of node.listeners.get(type) ?? []) fn(event ?? baseEvent(node, {}));
-};
 const dragStartNode = (node) =>
   fire("dragstart", baseEvent(node, { dataTransfer: { setData() {}, effectAllowed: "", dropEffect: "" } }));
 /** Walk up to the element a delegated listener sits on, the way a bubbling event would. */

@@ -44,10 +44,9 @@ const watchRoute = routes.find((r) => r.path === "/tidy-sidebar/watch") ?? null;
 check("apply registers the prefs prefix route", route !== null && route.kind === "prefix", JSON.stringify(route && route.kind));
 check("the route lives under /tidy-sidebar", route !== null && route.path === "/tidy-sidebar/prefs", String(route && route.path));
 check("apply registers the watch prefix route", watchRoute !== null && watchRoute.kind === "prefix", String(watchRoute && watchRoute.path));
-/** The three arrangement fields, without the revision the client uses to notice a change. */
-/** The arrangement alone; the bookkeeping fields travel with it. */
+/** The arrangement alone; the revision the client uses to notice a change travels with it. */
 const body = (json) => {
-  const { revision, build, version, ...rest } = json ?? {};
+  const { revision, ...rest } = json ?? {};
   return rest;
 };
 

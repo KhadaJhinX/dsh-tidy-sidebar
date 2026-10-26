@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.13 — 2026-10-26
+
+- Housekeeping for the final cut, with no behaviour change: the label bookkeeping that nothing ever read is gone, the sync branch that decided ownership of the arrangement in two places now states it once, and the bundle body is indented like the factory it lives in. The README no longer describes the dropdown's own actions as draggable — they are not, and dropping onto them files a row into the bucket.
+
 ## 0.3.12 — 2026-10-26
 
 - On a phone, 更多 no longer opens behind the sidebar drawer. The mobile shell turns the column into a drawer and lifts it above every normal layer (dsh-pocket puts it at z-index 1200), which left the dropdown — portalled to the page at 1100 — painted behind the drawer, with only a sliver showing past its edge. The dropdown is lifted to 1300, still below the fixed banners and toasts that must stay on top. Nothing changes on the desktop, where the drawer never exists.

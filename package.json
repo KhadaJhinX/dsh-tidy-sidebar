@@ -1,6 +1,6 @@
 {
   "name": "dsh-tidy-sidebar",
-  "version": "0.3.12",
+  "version": "0.3.13",
   "description": "Tidy Sidebar for DSH — drag the left sidebar rows into the order you want, file the ones you rarely touch into a 更多 bucket, and keep that arrangement in sync between the desktop app and your phone.",
   "type": "module",
   "main": "lib/index.js",
