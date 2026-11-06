@@ -322,6 +322,16 @@ function buildColumn({ wide = true, anchor = true } = {}) {
     row.rect = { top: 100 + index * 40, height: 36 };
     const glyph = new El("span");
     glyph.className = "_2H3hWW_panelGlyph";
+    /* A panel icon the way a plugin draws one: inline SVG whose paint points at ids it declares
+       itself — dsh-context masks a full-viewBox rect exactly like this. The ids are what make a
+       copy of the icon a hazard, because ids are document-global. */
+    const mask = new El("mask");
+    mask.setAttribute("id", panel.id + "-sheet-hole");
+    const paint = new El("rect");
+    paint.setAttribute("mask", "url(#" + panel.id + "-sheet-hole)");
+    const use = new El("use");
+    use.setAttribute("href", "#" + panel.id + "-sheet-hole");
+    glyph.append(mask, paint, use);
     row.appendChild(glyph);
     if (wide) {
       const title = new El("span");
@@ -536,6 +546,37 @@ const menuList = () => menu()?.querySelector('[class*="viewport"]') ?? menu();
 const menuRows = () => (menuList()?.children ?? []).filter((node) => node.hasAttribute("data-tidy-own"));
 /** The mirror of one filed row, wherever the bucket happens to put it. */
 const mirrorOf = (id) => menuRows().find((node) => node.getAttribute("data-tidy-id") === id) ?? null;
+/** Every id an icon declares or points at, in the order it draws itself. */
+const glyphIdFacts = (node) => {
+  const ids = [];
+  const refs = [];
+  const walk = (el) => {
+    const id = el.getAttribute("id");
+    if (id !== null) ids.push(id);
+    for (const attribute of ["mask", "fill", "href", "xlink:href"]) {
+      const value = el.getAttribute(attribute);
+      if (typeof value === "string" && value.includes("#")) refs.push(value);
+    }
+    for (const child of el.children) walk(child);
+  };
+  if (node !== null) walk(node);
+  return { ids, refs };
+};
+/** Every id in the stand-in document, so a copy that kept one shows up as a duplicate. */
+const documentIds = () => {
+  const seen = [];
+  const duplicated = [];
+  const walk = (el) => {
+    const id = el.getAttribute?.("id");
+    if (typeof id === "string" && id !== "") {
+      if (seen.includes(id)) duplicated.push(id);
+      else seen.push(id);
+    }
+    for (const child of el.children ?? []) walk(child);
+  };
+  walk(doc.body);
+  return { total: seen.length, duplicated };
+};
 /** The dropdown's own items, the ones the column put there. */
 const officialItems = () =>
   (menuList()?.children ?? []).filter(
@@ -666,6 +707,46 @@ check(
     );
   }),
   menuRows().map((node) => node.querySelector('[class*="itemLabel"]')?.textContent).join(","),
+);
+check(
+  "a mirrored icon keeps what the row's icon draws",
+  menuRows().every((node) => {
+    const real = rowOf(node.getAttribute("data-tidy-id"))?.querySelector('[class*="panelGlyph"]') ?? null;
+    const mirror = node.querySelector('[class*="itemIcon"]') ?? null;
+    return mirror !== null && glyphIdFacts(mirror).ids.length === glyphIdFacts(real).ids.length && glyphIdFacts(mirror).ids.length === 1;
+  }),
+  menuRows().map((node) => glyphIdFacts(node.querySelector('[class*="itemIcon"]')).ids.join(",")).join("|"),
+);
+check(
+  "a mirrored icon declares ids of its own instead of the hidden row's",
+  menuRows().every((node) => {
+    const id = node.getAttribute("data-tidy-id");
+    const real = rowOf(id)?.querySelector('[class*="panelGlyph"]') ?? null;
+    return (
+      glyphIdFacts(node.querySelector('[class*="itemIcon"]')).ids.join(",") === id + "-sheet-hole-tidy-mirror-" + id &&
+      glyphIdFacts(real).ids.join(",") === id + "-sheet-hole"
+    );
+  }),
+  menuRows().map((node) => glyphIdFacts(node.querySelector('[class*="itemIcon"]')).ids.join(",")).join("|"),
+);
+check(
+  "a mirrored icon's references follow its own ids, so a mask never resolves into the hidden row",
+  menuRows().every((node) => {
+    const id = node.getAttribute("data-tidy-id");
+    const facts = glyphIdFacts(node.querySelector('[class*="itemIcon"]'));
+    return (
+      facts.refs.length === 2 &&
+      facts.refs.every((ref) => ref === "url(#" + id + "-sheet-hole-tidy-mirror-" + id + ")" || ref === "#" + id + "-sheet-hole-tidy-mirror-" + id) &&
+      facts.refs.some((ref) => ref.startsWith("url(#")) &&
+      facts.refs.some((ref) => ref.startsWith("#"))
+    );
+  }),
+  menuRows().map((node) => glyphIdFacts(node.querySelector('[class*="itemIcon"]')).refs.join(",")).join("|"),
+);
+check(
+  "no icon in the document shares an id with another",
+  documentIds().duplicated.length === 0,
+  "duplicates: " + documentIds().duplicated.join(",") + " of " + String(documentIds().total),
 );
 check(
   "a mirrored row is not numbered as one of the column's own items",

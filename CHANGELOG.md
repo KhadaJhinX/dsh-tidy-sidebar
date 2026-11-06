@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.14 — 2026-11-06
+
+- A filed row's icon now keeps its own ids when it rides in the dropdown. An inline SVG's ids are document-global, so the copy collided with the row it stood in for - still in the column, only hidden - and url(#id) resolved into that hidden subtree; a mask that resolves there stops clipping, so an icon painted from a full-viewBox rect came out as one solid block (上下文洞察's sheet glyph did exactly that). The mirror renames every id it copies and every reference to one, so a mask, gradient, clip path or filter keeps resolving to the icon it belongs to.
+
 ## 0.3.13 — 2026-10-26
 
 - Housekeeping for the final cut, with no behaviour change: the label bookkeeping that nothing ever read is gone, the sync branch that decided ownership of the arrangement in two places now states it once, and the bundle body is indented like the factory it lives in. The README no longer describes the dropdown's own actions as draggable — they are not, and dropping onto them files a row into the bucket.
