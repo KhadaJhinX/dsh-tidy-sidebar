@@ -132,7 +132,7 @@ class El {
     });
     this.listeners = new Map();
     this.textContent = "";
-    this.rect = { top: 0, height: 36 };
+    this.rect = { top: 0, height: 36, left: 0, width: 240 };
   }
   get className() {
     return [...this.classes].join(" ");
@@ -310,11 +310,11 @@ const PANELS = [
   { id: "skills", order: 80, label: "技能管理" },
 ];
 /** What the built-in column renders: one button per registered panel. */
-function buildColumn({ wide = true, anchor = true } = {}) {
+function buildColumn({ wide = true, anchor = true, wrap = false, omit = [] } = {}) {
   const list = new El("nav");
   list.className = "_2H3hWW_panelList";
   list.setAttribute("aria-label", "panels.label");
-  PANELS.slice().sort((a, b) => a.order - b.order).forEach((panel, index) => {
+  PANELS.slice().sort((a, b) => a.order - b.order).filter((panel) => omit.includes(panel.id) === false).forEach((panel, index) => {
     const row = new El("button");
     row.className = "_2H3hWW_panelRow";
     row.setAttribute("type", "button");
@@ -339,12 +339,32 @@ function buildColumn({ wide = true, anchor = true } = {}) {
       title.textContent = panel.label;
       row.appendChild(title);
     }
-    list.appendChild(row);
+    if (wrap) {
+      const entry = new El("div");
+      entry.className = "_2H3hWW_panelEntry _2H3hWW_panelEntryWide";
+      entry.appendChild(row);
+      /* The Host draws the unpin control beside the row it pins, not inside it. Its glyph
+         declares an id of its own, so a copy of it has to take one too. */
+      const pin = new El("button");
+      pin.className = "_2H3hWW_panelUnpin";
+      pin.setAttribute("type", "button");
+      pin.setAttribute("aria-label", "取消固定" + panel.label);
+      const pinGlyph = new El("svg");
+      pinGlyph.setAttribute("id", panel.id + "-unpin-glyph");
+      const pinUse = new El("use");
+      pinUse.setAttribute("href", "#" + panel.id + "-unpin-glyph");
+      pinGlyph.appendChild(pinUse);
+      pin.appendChild(pinGlyph);
+      entry.appendChild(pin);
+      list.appendChild(entry);
+    } else list.appendChild(row);
   });
   /* Newer columns render 更多 themselves: a menu anchor wrapping a row-shaped button. */
   if (anchor) {
     const holder = new El("span");
     holder.className = "_wtg9ga_moreAnchor";
+    /* Below the last row, so geometry-based targeting can be told from row targeting. */
+    holder.rect = { top: 100 + PANELS.length * 40, height: 36, left: 0, width: 240 };
     const button = new El("button");
     button.className = "_wtg9ga_panelRow";
     button.setAttribute("type", "button");
@@ -358,7 +378,12 @@ function buildColumn({ wide = true, anchor = true } = {}) {
     title.textContent = "更多";
     button.appendChild(title);
     holder.appendChild(button);
-    list.appendChild(holder);
+    if (wrap) {
+      const entry = new El("div");
+      entry.className = "_2H3hWW_panelEntry _2H3hWW_panelEntryWide";
+      entry.appendChild(holder);
+      list.appendChild(entry);
+    } else list.appendChild(holder);
   }
   return list;
 }
@@ -380,8 +405,10 @@ const ctx = {
 };
 let doc = null;
 let column = null;
+/* The region the list scrolls inside, exactly as the Host nests it. */
+let surfaceEl = null;
 let winStub = null;
-function boot({ wide = true, prefs = null, anchor = true } = {}) {
+function boot({ wide = true, prefs = null, anchor = true, wrap = false, omit = [] } = {}) {
   for (const dispose of disposers.splice(0)) dispose();
   intervals.clear();
   timers.clear();
@@ -435,9 +462,14 @@ function boot({ wide = true, prefs = null, anchor = true } = {}) {
   };
   column = buildColumn({
     wide,
-    anchor
+    anchor,
+    wrap,
+    omit
   });
-  html.appendChild(column);
+  surfaceEl = new El("div");
+  surfaceEl.className = "_wtg9ga_scrollArea";
+  surfaceEl.appendChild(column);
+  html.appendChild(surfaceEl);
   let exported = null;
   const win = {
     localStorage: localStorageStub,
@@ -473,7 +505,8 @@ function boot({ wide = true, prefs = null, anchor = true } = {}) {
 /* ---------- helpers over the rendered column ---------- */
 const rows = () => column.children.filter((node) => node.hasAttribute("data-tidy-id"));
 const rowOf = (id) => rows().find((node) => node.getAttribute("data-tidy-id") === id) ?? null;
-const more = () => column.children.find((node) => node.hasAttribute("data-tidy-more")) ?? null;
+/* The bucket row is the column's own 更多 anchor: this plugin marks nothing of its own. */
+const more = () => anchorEl();
 const moreRow = () => {
   const node = more();
   if (node === null) throw new Error("expected a 更多 row");
@@ -500,6 +533,7 @@ const ownRows = () => column.children.filter((node) => node.hasAttribute("data-t
 /**
  * The dropdown the column draws when its 更多 row is pressed: a surface of item
  * wrappers, holding the column's own two actions.
+ *
  */
 const officialMenu = () => {
   const menu = new El("div");
@@ -593,10 +627,19 @@ const under = (node, host) => {
   }
   return false;
 };
+/* Events bubble: hand each one to the nearest ancestor that listens for it, the way a browser
+   would. The plugin binds the column's scrolling region rather than the list, so a dispatch that
+   starts on a row still reaches it. */
 const fire = (type, event) => {
-  const menuEl = menu();
-  const host = menuEl !== null && under(event.target, menuEl) ? menuEl : column;
-  for (const fn of host.listeners.get(type) ?? []) fn(event);
+  let node = event.target;
+  while (node !== null && node !== void 0) {
+    const listeners = node.listeners?.get(type);
+    if (listeners !== undefined && listeners.length > 0) {
+      for (const fn of listeners) fn(event);
+      return;
+    }
+    node = node.parent ?? null;
+  }
 };
 const baseEvent = (target, extra) => ({
   target,
@@ -652,21 +695,37 @@ check("the arrangement is written to the host", posted.length === 1 && posted[0]
 dragStart("plugins");
 check("a drag in flight reveals the 更多 drop target", more() !== null, String(more()));
 dragOver(moreRow(), 0);
-check("dragging onto 更多 highlights the row itself", moreFace().classList.contains("dsh-tidy-drop-into"), moreFace().className);
+check(
+  "dragging onto 更多 washes the bucket",
+  moreFace().classList.contains("dsh-tidy-drop-into") === true,
+  moreFace().className,
+);
+/* The wash may paint the surface and ring it, but the label keeps the colour it has outside the
+   gesture: a mark must never restyle the text. */
+const washRule = (() => {
+  const text = doc.head.querySelector("[data-plugin-css]")?.textContent ?? "";
+  const rule = /\.dsh-tidy-drop-into\{[^}]*\}/.exec(text);
+  return rule === null ? "" : rule[0];
+})();
+check(
+  "the bucket wash paints a surface and a ring, never the text",
+  washRule.includes("background") && washRule.includes("box-shadow") && /color:|opacity|font/.test(washRule) === false,
+  washRule,
+);
 dropOn(moreRow(), 0);
 dragEnd();
 check("dropping on 更多 files the row into the bucket", (stored()?.folded ?? []).join(",") === "plugins", JSON.stringify(stored()?.folded));
 check("a filed row is hidden while the bucket is closed", hiddenIds().join(",") === "plugins", hiddenIds().join(","));
 check("the bucket row is the column's 更多", moreRow() === anchorEl(), String(moreRow() === anchorEl()));
 
-/* ---------- 4. the newest filed row sits at the bottom of the bucket ---------- */
+/* ---------- 4. the newest filed row sits at the top of the bucket ---------- */
 dragStart("memory");
 dragOver(moreRow(), 0);
 dropOn(moreRow(), 0);
 dragEnd();
 check(
-  "the newest filed row goes to the bottom of the bucket",
-  (stored()?.folded ?? []).join(",") === "plugins,memory",
+  "the newest filed row goes to the top of the bucket",
+  (stored()?.folded ?? []).join(",") === "memory,plugins",
   JSON.stringify(stored()?.folded),
 );
 
@@ -676,7 +735,7 @@ advance(600);
 openMenu();
 check(
   "the dropdown lists the filed rows in bucket order",
-  menuRows().map((node) => node.getAttribute("data-tidy-id")).join(",") === "plugins,memory",
+  menuRows().map((node) => node.getAttribute("data-tidy-id")).join(",") === "memory,plugins",
   menuRows().map((node) => node.getAttribute("data-tidy-id")).join(","),
 );
 check(
@@ -768,17 +827,17 @@ check(
 dragStart("skills");
 dragOver(officialItems()[0], 0);
 check(
-  "aiming at the column's own items marks the bucket they would file into",
+  "aiming at the column's own items washes the bucket they file into",
   menu()?.classList.contains("dsh-tidy-drop-into") === true &&
     moreFace().classList.contains("dsh-tidy-drop-into") === true &&
-    officialItems().every((node) => node.classList.contains("dsh-tidy-drop-into") === false),
+    officialItems().every((node) => node.className.includes("dsh-tidy-drop") === false),
   menu()?.className,
 );
 dropOn(officialItems()[0], 0);
 dragEnd();
 check(
   "dropping on the column's own items files the row away instead of moving theirs",
-  (stored()?.folded ?? []).join(",") === "plugins,memory,skills" && (stored()?.order ?? []).includes("skills") === false,
+  (stored()?.folded ?? []).join(",") === "skills,memory,plugins" && (stored()?.order ?? []).includes("skills") === false,
   JSON.stringify(stored()),
 );
 /* put the row back where the following sections expect it */
@@ -788,7 +847,7 @@ dropOn(rowOf("purge"), 105);
 dragEnd();
 await tick();
 advance(600);
-check("the bucket is whole again", (stored()?.folded ?? []).join(",") === "plugins,memory", JSON.stringify(stored()?.folded));
+check("the bucket is whole again", (stored()?.folded ?? []).join(",") === "memory,plugins", JSON.stringify(stored()?.folded));
 
 const beforeEscape = JSON.stringify(stored());
 dragStartOn(menuRows()[1]);
@@ -814,14 +873,14 @@ await tick();
 advance(600);
 check(
   "a mirrored row the browser never dropped still lands where it was aimed",
-  (stored()?.folded ?? []).join(",") === "memory" && (stored()?.order ?? []).includes("plugins") === true,
+  (stored()?.folded ?? []).join(",") === "plugins" && (stored()?.order ?? []).includes("memory") === true,
   JSON.stringify(stored()),
 );
 dragStart("memory");
 dragOver(moreRow(), 0);
 dropOn(moreRow(), 0);
 dragEnd();
-check("the bucket is whole again before the next section", (stored()?.folded ?? []).join(",") === "memory", JSON.stringify(stored()?.folded));
+check("the bucket is whole again before the next section", (stored()?.folded ?? []).join(",") === "memory,plugins", JSON.stringify(stored()?.folded));
 
 dragStartOn(menuRows()[0]);
 dragOver(rowOf("skills"), 0);
@@ -831,7 +890,7 @@ await tick();
 advance(600);
 check(
   "a mirrored row dragged onto an ordinary row leaves the bucket",
-  (stored()?.folded ?? []).length === 0,
+  (stored()?.folded ?? []).join(",") === "plugins",
   JSON.stringify(stored()?.folded),
 );
 check(
@@ -839,6 +898,13 @@ check(
   (stored()?.order ?? []).includes("memory"),
   JSON.stringify(stored()?.order),
 );
+/* 剩下那一行也拖出去，后面「空桶」的断言才成立（新规则：进桶是置顶，出桶是插回原位） */
+dragStartOn(menuRows()[0]);
+dragOver(rowOf("purge"), 0);
+dropOn(rowOf("purge"), 0);
+dragEnd();
+await tick();
+advance(600);
 check("the dropdown keeps only the row still filed", menuRows().length === 0, String(menuRows().length));
 closeMenu();
 check(
@@ -1028,7 +1094,7 @@ check(
 boot();
 column.remove();
 column = buildColumn();
-doc.documentElement.appendChild(column);
+surfaceEl.appendChild(column);
 flushIntervals();
 check("a rebuilt column is decorated again", rows().length === 8, "rows: " + rows().length);
 doc.emit("visibilitychange");
@@ -1066,7 +1132,7 @@ await tick();
 await tick();
 flushRetry();
 await tick();
-check("a missing host route releases the 更多 row", more() === null || more().hasAttribute("data-tidy-more") === false, String(more()));
+check("a missing host route leaves the column's 更多 where it is", more() !== null, String(more() !== null));
 check("a missing host route brings the filed row back", filedNode.style.display === "", String(filedNode.style.display));
 check("a missing host route clears the row order", rows().every((row) => (row.style.order ?? "") === ""), rows().map((row) => row.style.order).join(","));
 check("a missing host route drops the injected stylesheet", ourStyle() === null, String(ourStyle() !== null));
@@ -1102,7 +1168,7 @@ await tick();
 await tick();
 flushRetry();
 await tick();
-check("retiring restores the column's 更多 instead of deleting it", anchorEl() !== null && anchorEl().hasAttribute("data-tidy-more") === false, String(anchorEl() !== null) + "/" + String(anchorEl()?.hasAttribute("data-tidy-more")));
+check("retiring leaves the column's 更多 in place", anchorEl() !== null, String(anchorEl() !== null));
 check("retiring takes the mirrored rows back out of the dropdown", menuRows().length === 0, String(menuRows().length));
 check("retiring leaves the column's own items alone", officialItems().length === 2, String(officialItems().length));
 
@@ -1139,6 +1205,318 @@ check(
   (stored()?.folded ?? []).join(",") === "purge,memory",
   JSON.stringify(stored()),
 );
+
+/* ---------- 19. a newer column wraps every row in a flex child ---------- */
+/* The Host now renders `div.panelEntry > button.panelRow`, so the direct children of the
+   column are wrappers: order/display belong on the wrapper, the row is one level down. */
+boot({ wrap: true, prefs: { order: [], folded: ["memory", "purge"] } });
+const rowOfId = (id) => column.querySelectorAll("[data-tidy-id]").find((node) => node.getAttribute("data-tidy-id") === id) ?? null;
+const cellOfId = (id) => column.children.find((child) => child.querySelector('[data-tidy-id="' + id + '"]') !== null) ?? null;
+check("a wrapped column is still read row by row", rowOfId("skills") !== null, String(rowOfId("skills") !== null));
+check("a wrapped row is draggable", rowOfId("skills")?.draggable === true, String(rowOfId("skills")?.draggable));
+check(
+  "a wrapped row is ordered on its wrapper",
+  typeof cellOfId("skills")?.style.order === "string" && cellOfId("skills").style.order !== "",
+  String(cellOfId("skills")?.style.order),
+);
+check(
+  "a filed wrapped row hides its wrapper",
+  cellOfId("memory")?.style.display === "none",
+  String(cellOfId("memory")?.style.display),
+);
+const wrappedMoreCell = column.children.find((child) => child.querySelector('[class*="moreAnchor"]') !== null) ?? null;
+check(
+  "更多 closes the wrapped list",
+  Number(wrappedMoreCell?.style.order ?? NaN) > Number(cellOfId("skills")?.style.order ?? 0),
+  String(wrappedMoreCell?.style.order) + " over " + String(cellOfId("skills")?.style.order),
+);
+openMenu();
+const mirrorLabel = (node) => (node.querySelector('[class*="itemLabel"]')?.textContent ?? "").trim();
+check(
+  "the dropdown names a wrapped row in the column's own language",
+  menuRows().some((node) => mirrorLabel(node) === "记忆系统"),
+  menuRows().map(mirrorLabel).join("|"),
+);
+check(
+  "a wrapped row can be dragged onto another",
+  (() => {
+    dragStartNode(rowOfId("skills"));
+    dragOver(rowOfId("purge"), 100);
+    dropOn(rowOfId("purge"), 100);
+    advance(600);
+    return (stored()?.order ?? []).length > 0;
+  })(),
+  JSON.stringify(stored()),
+);
+
+/* ---------- 20. the bucket zone catches a pointer that misses the 更多 row ---------- */
+const dropMarks = () =>
+  column.children.filter(
+    (node) =>
+      node.classList.contains("dsh-tidy-drop-before") === true ||
+      node.classList.contains("dsh-tidy-drop-after") === true,
+  ).length;
+boot();
+{
+  const moreTop = moreRow().rect.top;
+  dragStart("skills");
+  dragOver(rowOf("plugins"), moreTop - 5);
+  check(
+    "a pointer just above 更多 washes the bucket without a row edge",
+    dropMarks() === 0 && moreFace().classList.contains("dsh-tidy-drop-into") === true,
+    "marks=" + String(dropMarks()) + " wash=" + String(moreFace().classList.contains("dsh-tidy-drop-into")),
+  );
+  dropOn(rowOf("plugins"), moreTop - 5);
+  dragEnd();
+  check(
+    "dropping just above 更多 files the row instead of reordering",
+    (stored()?.folded ?? []).join(",") === "skills",
+    JSON.stringify(stored()?.folded),
+  );
+  check("the just-filed row leaves the column", hiddenIds().join(",") === "skills", hiddenIds().join(","));
+}
+/* ---------- 21. a drag from the column that ends over the open dropdown files the row ---------- */
+boot();
+{
+  dragStart("plugins");
+  dragOver(moreRow(), 0);
+  dropOn(moreRow(), 0);
+  dragEnd();
+  advance(600);
+  openMenu();
+  const item = mirrorOf("plugins");
+  check("the filed row has a mirror in the dropdown", item !== null, String(item));
+  dragStart("skills");
+  dragOver(item, 300);
+  dropOn(item, 300);
+  dragEnd();
+  check(
+    "dropping a column row onto a dropdown item files it, top of the bucket",
+    (stored()?.folded ?? []).join(",") === "skills,plugins",
+    JSON.stringify(stored()?.folded),
+  );
+}
+/* ---------- 22. a drag inside the dropdown still reorders the bucket ---------- */
+boot({ prefs: { order: ["plugins", "plugin-market", "purge", "memory", "skills"], folded: ["schedules", "im-bot"] } });
+{
+  openMenu();
+  const first = mirrorOf("schedules");
+  const second = mirrorOf("im-bot");
+  check("the bucket starts in stored order", (stored()?.folded ?? []).join(",") === "schedules,im-bot", JSON.stringify(stored()?.folded));
+  dragStartNode(first);
+  dragOver(second, 300);
+  dropOn(second, 300);
+  dragEnd();
+  check(
+    "a drag that starts in the dropdown reorders the bucket",
+    (stored()?.folded ?? []).join(",") === "im-bot,schedules",
+    JSON.stringify(stored()?.folded),
+  );
+}
+
+/* ---------- 23. a row dropped on 更多 lands at the top of the bucket ---------- */
+/* Filing is the drag's only job here: the Host's own pin is hidden, so what you just put away
+   has to be the first thing the dropdown offers when you open it again. */
+boot({ prefs: { order: [], folded: ["schedules"] } });
+{
+  dragStart("skills");
+  dragOver(moreRow(), 0);
+  dropOn(moreRow(), 0);
+  dragEnd();
+  check(
+    "dropping on 更多 puts the row at the top of the bucket",
+    (stored()?.folded ?? []).join(",") === "skills,schedules",
+    JSON.stringify(stored()?.folded),
+  );
+  openMenu();
+  check(
+    "the dropdown shows it above the row that was already filed",
+    (menuRows().map((node) => node.getAttribute("data-tidy-id")).join(",")) === "skills,schedules",
+    menuRows().map((node) => node.getAttribute("data-tidy-id")).join(","),
+  );
+}
+
+/* ---------- 24. a mirror still names a row the column no longer draws ---------- */
+/* A row can be missing from the column for reasons of its own — the column's own menu switches a
+   panel off, a Host update unmounts one — and then there is no row to read a label from. The
+   mirror falls back to the panel's registered label instead of its id. */
+boot({ prefs: { order: [], folded: ["skills"] } });
+{
+  rowOf("skills")?.remove();
+  openMenu();
+  check(
+    "a mirror names a row the column no longer draws",
+    mirrorLabel(mirrorOf("skills") ?? new El("div")) === "技能管理",
+    mirrorLabel(mirrorOf("skills") ?? new El("div")),
+  );
+}
+
+/* ---------- 26. the bucket keeps its order across re-scans ---------- */
+/* Every scan re-inserts each mirror above the column's own first item. If that insertion were not
+   idempotent, a dropdown left open would slowly rewrite the bucket, and the row just filed would
+   drift away from the top. */
+boot({ prefs: { order: [], folded: ["skills", "schedules", "im-bot"] } });
+{
+  openMenu();
+  const first = menuRows().map((node) => node.getAttribute("data-tidy-id")).join(",");
+  flushIntervals();
+  advance(1200);
+  flushIntervals();
+  const again = menuRows().map((node) => node.getAttribute("data-tidy-id")).join(",");
+  check("the bucket order survives repeated scans", first === "skills,schedules,im-bot" && again === first, first + " -> " + again);
+  dragStart("plugins");
+  dragOver(moreRow(), 0);
+  dropOn(moreRow(), 0);
+  dragEnd();
+  flushIntervals();
+  check(
+    "a row filed while the dropdown is open lands on top of it",
+    menuRows().map((node) => node.getAttribute("data-tidy-id")).join(",") === "plugins,skills,schedules,im-bot",
+    menuRows().map((node) => node.getAttribute("data-tidy-id")).join(","),
+  );
+}
+
+/* ---------- 27. the column's own empty space takes a filed row back ---------- */
+/* Every panel can be filed away, and then the column holds nothing but 更多. The only drop targets
+   left were rows that do not exist any more, so the bucket became a one-way door: the only thing
+   to drop on was 更多 itself, which files the row again. Empty column space has to be a target. */
+const ALL_IDS = PANELS.map((panel) => panel.id);
+boot({ prefs: { order: ALL_IDS, folded: ALL_IDS } });
+{
+  /* The list needs geometry of its own: the empty space is found by coordinates. */
+  column.rect = { top: 100, height: 400, left: 0, width: 240 };
+  flushIntervals();
+  openMenu();
+  const mirror = mirrorOf("skills");
+  check("the filed row is in the dropdown", mirror !== null, String(mirror));
+  fire("dragstart", baseEvent(mirror, { clientY: 300, dataTransfer: { setData() {}, effectAllowed: "", dropEffect: "" } }));
+  fire("dragover", baseEvent(column, { clientX: 100, clientY: 300 }));
+  check(
+    "the empty column shows where the row will land",
+    moreFace().classList.contains("dsh-tidy-drop-before") === true,
+    String(moreFace().className),
+  );
+  fire("drop", baseEvent(column, { clientX: 100, clientY: 300 }));
+  check(
+    "dropping there takes the row out of the bucket",
+    (stored()?.folded ?? []).includes("skills") === false,
+    JSON.stringify(stored()?.folded),
+  );
+  check(
+    "the row it took out is back in the column",
+    rowOf("skills")?.style.display !== "none",
+    String(rowOf("skills")?.style.display),
+  );
+}
+
+/* ---------- 28. a near miss on the way to 更多 leaves the row where it was ---------- */
+/* The empty-space target exists for rows coming out of the bucket. A row dragged from the column
+   that lands in the column's slack is a miss, not an instruction to move to the end. */
+boot();
+{
+  column.rect = { top: 100, height: 400, left: 0, width: 240 };
+  flushIntervals();
+  dragStart("plugins");
+  fire("dragover", baseEvent(column, { clientX: 100, clientY: 380 }));
+  fire("drop", baseEvent(column, { clientX: 100, clientY: 380 }));
+  check("a drop in the column's slack is ignored", (stored()?.order ?? []).length === 0, JSON.stringify(stored()));
+}
+
+/* ---------- 29. the slack below a collapsed list is what the drag has to reach ---------- */
+/* The Host lays the rows out top-down in a grid row only as tall as they are. With everything filed
+   the list collapses to 更多 alone, and the empty column below it belongs to the scrolling region,
+   not to the list: a drop there has to land, or the row still has nowhere to go. */
+boot({ prefs: { order: ALL_IDS, folded: ALL_IDS } });
+{
+  surfaceEl.rect = { top: 100, height: 500, left: 0, width: 240 };
+  column.rect = { top: 100, height: 36, left: 0, width: 240 };
+  flushIntervals();
+  openMenu();
+  const mirror = mirrorOf("skills");
+  fire("dragstart", baseEvent(mirror, { clientY: 400, dataTransfer: { setData() {}, effectAllowed: "", dropEffect: "" } }));
+  fire("dragover", baseEvent(surfaceEl, { clientX: 100, clientY: 400 }));
+  check(
+    "the empty region below the list accepts the row",
+    moreFace().classList.contains("dsh-tidy-drop-before") === true,
+    String(moreFace().className),
+  );
+  fire("drop", baseEvent(surfaceEl, { clientX: 100, clientY: 400 }));
+  check(
+    "the row leaves the bucket when it lands there",
+    (stored()?.folded ?? []).includes("skills") === false,
+    JSON.stringify(stored()?.folded),
+  );
+  check(
+    "it comes back above 更多, not under it",
+    Number(rowOf("skills")?.style.order) < Number(more()?.style.order),
+    String(rowOf("skills")?.style.order) + " < " + String(more()?.style.order),
+  );
+}
+
+/* ---------- 30. the bucket row can never be mistaken for a panel row ---------- */
+/* The Host may list a panel it does not render — its own menu switches one off — so rows and panels
+   no longer line up. The bucket row then took a panel id by position, and if that id was filed the
+   bucket row hid itself: 更多 vanished from the column. */
+boot({ omit: ["plugins"], prefs: { order: [], folded: ["skills"] } });
+{
+  /* The column lists eight panels but renders seven, so position 7 is the bucket row. */
+  check(
+    "the bucket row never takes a panel id",
+    moreFace().hasAttribute("data-tidy-id") === false,
+    String(moreFace().getAttribute("data-tidy-id")),
+  );
+  check("the bucket row never hides itself", more().style.display !== "none", String(more().style.display));
+}
+
+/* ---------- 31. a gesture leaves one mark at most, and none after it ---------- */
+/* Marks used to be cleared through a remembered list of nodes. A row the Host re-rendered is a
+   different node, so the old one kept its mark: two drop lines at once, or a row that stayed faded. */
+boot();
+{
+  dragStart("plugins");
+  dragOver(rowOf("skills"), 500);
+  dragOver(rowOf("memory"), 500);
+  check("only one row carries a drop mark", dropMarks() === 1, String(dropMarks()));
+  dragEnd();
+  check("no drop mark survives the drag", dropMarks() === 0, String(dropMarks()));
+  check(
+    "no row stays faded",
+    column.querySelectorAll('[class*="dsh-tidy-dragging"]').length === 0,
+    String(column.querySelectorAll('[class*="dsh-tidy-dragging"]').length),
+  );
+}
+
+/* ---------- 32. the wash goes away with the gesture ---------- */
+/* The dropdown is washed on the surface element itself, which is not one of its own descendants, so
+   a sweep that only looked below the surface left the menu dark until it was closed and reopened. */
+boot();
+{
+  openMenu();
+  dragStart("plugins");
+  dragOver(moreRow(), 0);
+  check(
+    "the dropdown is washed while a row is over it",
+    menu().classList.contains("dsh-tidy-drop-into") === true,
+    menu().className,
+  );
+  dropOn(moreRow(), 0);
+  check(
+    "the wash is gone once the drop lands",
+    menu().classList.contains("dsh-tidy-drop-into") === false,
+    menu().className,
+  );
+  check(
+    "the bucket row is clean too",
+    moreFace().className.includes("dsh-tidy-drop") === false,
+    moreFace().className,
+  );
+  check(
+    "the row that was dragged is filed and unfaded",
+    (stored()?.folded ?? []).join(",") === "plugins" &&
+      rowOf("plugins")?.className.includes("dsh-tidy-dragging") !== true,
+    JSON.stringify(stored()?.folded),
+  );
+}
 
 for (const r of results) console.log((r.pass ? "PASS " : "FAIL ") + r.name + "  ->  " + r.detail);
 const failed = results.filter((r) => !r.pass);

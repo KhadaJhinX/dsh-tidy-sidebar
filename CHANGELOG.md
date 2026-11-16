@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.3.36 — 2026-11-16
+
+- Dragging is the one way into and out of 更多. A row dropped on 更多 files at the top of the bucket; a filed row dropped on an ordinary row comes back at that spot, and one dropped on the column's empty space comes back at the end — the only way out once every row has been filed. The Host's own pin is hidden, so filing has one mechanism instead of two that disagree.
+- A newer Host draws a pin on every column row, and an entry per filed row inside the dropdown. This plugin used to draw a mirror of that row one line above the Host's entry, without the pin, so a pinned row looked like it had lost its button. With the pin hidden the mirror is the only copy, and it keeps the row's icon, its label and its drag handle.
+- A drop into the bucket washes 更多 and the dropdown in the hover surface and rings them in the business colour. It is paint on the surface only: the labels keep the colour they have outside the gesture, and the mark is gone the moment the gesture ends.
+- The bucket row is never read as a panel row. The Host lists panels it does not always render, so rows and panels do not always line up; matching the bucket row by position gave it a panel id, and when that id was filed it hid 更多 itself with no way back.
+- Marks are swept off both surfaces by class before every change: a row the Host re-renders is a different node, and the old one kept its mark — which is how two drop lines, or a row left faded, survived a gesture.
+- The arrangement (order + folded) is written by the host half and watched by every open page, so a desktop window and a phone share one sidebar; a page adopts the Host's copy and uploads its own only once.
+
+## 0.3.17 — 2026-11-15
+
+- Dropping a row on 更多 missed the bucket whenever the pointer landed a few pixels high or the dropdown was already open: the drop resolved to whatever ordinary row (or dropdown mirror) sat under the edge, so the row was re-ordered — it looked like it jumped **up** the column instead of being put away. The bucket now claims a zone around its 更多 row plus the whole open dropdown: any drag that starts in the column and ends there files the row at the top of the bucket. A drag that starts inside the dropdown still re-orders the bucket, so the two gestures stay distinct.
+
+## 0.3.16 — 2026-11-15
+
+- A row dropped on 更多 now joins the **top** of the bucket instead of the bottom: what you just put away is the first thing offered when you open the dropdown again, which is where you look right after filing it. The column's own actions stay last either way, and dropping on a row inside the bucket still re-orders it.
+
+## 0.3.15 — 2026-11-15
+
+- The column a newer Host renders wraps every panel row in a flex child (`panelEntry`), and the row scan only ever looked at the column's direct children - so it found no rows at all. Everything downstream broke at once: no row was marked draggable (the sidebar could not be dragged), `order`/`display` were written onto an element that is not the flex child (filed rows stayed in the column), and a dropdown mirror had no row to read its label from, so 更多 listed ids such as `xmanrui-dsh-im` and `dsh-context` instead of the names the column shows. Rows are now resolved through a wrapper, the arrangement is written onto the flex child that actually holds the row, and a mirror falls back to the row's title text when the row carries no `aria-label`. A flat column behaves exactly as before; `test/render.test.mjs` covers the wrapped layout.
+
 ## 0.3.14 — 2026-11-06
 
 - A filed row's icon now keeps its own ids when it rides in the dropdown. An inline SVG's ids are document-global, so the copy collided with the row it stood in for - still in the column, only hidden - and url(#id) resolved into that hidden subtree; a mask that resolves there stops clipping, so an icon painted from a full-viewBox rect came out as one solid block (上下文洞察's sheet glyph did exactly that). The mirror renames every id it copies and every reference to one, so a mask, gradient, clip path or filter keeps resolving to the icon it belongs to.
