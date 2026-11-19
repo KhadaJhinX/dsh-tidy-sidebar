@@ -68,6 +68,8 @@ const TAG_ATTR_EQ = /^([a-zA-Z]+)\[([\w-]+)="(.*)"\]$/;
 const ATTR_EQ = /^\[([\w-]+)="(.*)"\]$/;
 const TAG_ONLY = /^([a-zA-Z]+)$/;
 const matches = (el, selector) => {
+  // A selector list is one query in the DOM: any branch matching is a match.
+  if (selector.includes(",")) return selector.split(",").some((part) => matches(el, part.trim()));
   const star = CLASS_STAR.exec(selector);
   if (star !== null) return el.className.includes(star[1]);
   const attr = ATTR_ONLY.exec(selector);
@@ -1515,6 +1517,73 @@ boot();
     (stored()?.folded ?? []).join(",") === "plugins" &&
       rowOf("plugins")?.className.includes("dsh-tidy-dragging") !== true,
     JSON.stringify(stored()?.folded),
+  );
+}
+
+/* ---------- 28. a newer column names its dropdown rows differently ---------- */
+/* The dropdown's icon and label are styled by the Host, and 0.2.2-rc.5 moved those class names:
+   the row is drawn as a panel entry, so its icon is `entryIcon` and its text `entryTitle` instead
+   of the `itemIcon` / `itemLabel` the older column used. A mirror borrows whatever the column
+   itself draws, so it has to follow the rename — otherwise every filed row lands in the dropdown
+   as a bare, unstyled span. */
+const renamedMenu = () => {
+  const menu = new El("div");
+  menu.className = "_surface_ri079_1 _list_4ub78_7 _wtg9ga_moreMenu _portal_4ub78_41";
+  menu.setAttribute("role", "menu");
+  const viewport = new El("div");
+  viewport.className = "_viewport_4ub78_19";
+  menu.appendChild(viewport);
+  for (const label of ["浏览更多插件", "创建你的插件"]) {
+    const wrap = new El("div");
+    wrap.className = "EWdd3W_sidebarEntry";
+    const item = new El("button");
+    item.className = "_item_4ub78_90";
+    item.setAttribute("type", "button");
+    item.setAttribute("role", "menuitem");
+    const icon = new El("span");
+    icon.className = "EWdd3W_entryIcon";
+    item.appendChild(icon);
+    const name = new El("span");
+    name.className = "EWdd3W_entryName";
+    const title = new El("span");
+    title.className = "EWdd3W_entryTitle";
+    title.textContent = label;
+    name.appendChild(title);
+    item.appendChild(name);
+    wrap.appendChild(item);
+    viewport.appendChild(wrap);
+  }
+  return menu;
+};
+boot({ prefs: { order: ALL_IDS, folded: ["skills"] } });
+{
+  flushIntervals();
+  doc.body.appendChild(renamedMenu());
+  flushIntervals();
+  const mirror = mirrorOf("skills");
+  const item = mirror?.querySelector('[role="menuitem"]') ?? null;
+  check(
+    "a mirror finds a renamed row's icon",
+    item?.querySelector('[class*="entryIcon"]') !== null,
+    String(item?.querySelector('[class*="entryIcon"]')?.className),
+  );
+  check(
+    "a mirror borrows the renamed row's label style",
+    item?.querySelector("[class*=\"entryTitle\"]")?.className === "EWdd3W_entryTitle",
+    String(item?.querySelector("[class*=\"entryTitle\"]")?.className),
+  );
+  check(
+    "the renamed row's own text is what the mirror shows",
+    item?.querySelector("[class*=\"entryTitle\"]")?.textContent === rowOf("skills")?.getAttribute("aria-label"),
+    String(item?.querySelector("[class*=\"entryTitle\"]")?.textContent),
+  );
+  const glyph = item?.querySelector('[class*="entryIcon"]') ?? null;
+  /* The glyph itself is still the row's own artwork, just re-idded so a mask inside it cannot
+     resolve back into the hidden row that is still sitting in the column. */
+  check(
+    "the mirror still draws the row's own glyph under the new name",
+    glyph !== null && glyphIdFacts(glyph).ids.join(",") === "skills-sheet-hole-tidy-mirror-skills",
+    glyph === null ? "no glyph" : glyphIdFacts(glyph).ids.join(","),
   );
 }
 

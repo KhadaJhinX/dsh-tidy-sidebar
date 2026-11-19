@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.37 — 2026-11-19
+
+- The dropdown row's icon and label class names moved in DSH 0.2.2-rc.5: a filed row is now drawn as a panel entry, so its icon is `entryIcon` and its text `entryTitle` instead of `itemIcon` / `itemLabel`. A mirror borrows whatever the column itself draws, and both names are matched on their stable suffix, so the same build styles filed rows on either Host and nothing changes on the older one.
+
 ## 0.3.36 — 2026-11-16
 
 - Dragging is the one way into and out of 更多. A row dropped on 更多 files at the top of the bucket; a filed row dropped on an ordinary row comes back at that spot, and one dropped on the column's empty space comes back at the end — the only way out once every row has been filed. The Host's own pin is hidden, so filing has one mechanism instead of two that disagree.
