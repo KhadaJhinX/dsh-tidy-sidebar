@@ -20,7 +20,21 @@ check("the host half declares no blocking inject list", mod.inject === void 0, S
 /* ---------- fake cordis context ---------- */
 const routes = [];
 const disposed = [];
+/** The rows the host half pushes into every page's head. */
+let injectRows = null;
 const ctx = {
+  effect(fn, label) {
+    const dispose = fn();
+    disposed.push(label);
+    return dispose;
+  },
+  on(event, fn) {
+    check("the column hold rides the page-injection table", event === "webserver/index-inject", event);
+    injectRows = fn;
+    return () => {
+      injectRows = null;
+    };
+  },
   inject(names, fn) {
     check("the route waits for the webServer service", names.length === 1 && names[0] === "webServer", JSON.stringify(names));
     fn({
@@ -39,6 +53,26 @@ const ctx = {
   },
 };
 mod.apply(ctx);
+/* ---------- the head rows every page gets ---------- */
+const table = [];
+injectRows?.(table);
+const styleRow = table.find((row) => row.kind === "style") ?? null;
+const scriptRow = table.find((row) => row.kind === "script") ?? null;
+check(
+  "the page hides the column before it is arranged",
+  styleRow !== null && styleRow.text.includes('data-tidy-boot') && styleRow.text.includes('panelList') && styleRow.text.includes("visibility:hidden"),
+  String(styleRow?.text),
+);
+check(
+  "the hold is set from the page's own head",
+  scriptRow !== null && scriptRow.placement === "head" && scriptRow.text.includes("documentElement.setAttribute") && scriptRow.text.includes("data-tidy-boot"),
+  String(scriptRow?.text),
+);
+check(
+  "a page whose client half never runs drops the hold",
+  scriptRow !== null && scriptRow.text.includes("removeAttribute") && scriptRow.text.includes("1200"),
+  String(scriptRow?.text),
+);
 const route = routes.find((r) => r.path === "/tidy-sidebar/prefs") ?? null;
 const watchRoute = routes.find((r) => r.path === "/tidy-sidebar/watch") ?? null;
 check("apply registers the prefs prefix route", route !== null && route.kind === "prefix", JSON.stringify(route && route.kind));
@@ -147,8 +181,10 @@ got = await call("POST", "/tidy-sidebar/prefs", "x".repeat(70 * 1024));
 check("an oversized body is a 413", got.status === 413, got.raw);
 
 check(
-  "the routes are registered through an effect",
-  disposed.length === 1 && disposed.includes("tidy-sidebar: shared panel arrangement"),
+  "both halves are registered through an effect",
+  disposed.length === 2 &&
+    disposed.includes("tidy-sidebar: shared panel arrangement") &&
+    disposed.includes("tidy-sidebar: hold the column until it is arranged"),
   JSON.stringify(disposed),
 );
 

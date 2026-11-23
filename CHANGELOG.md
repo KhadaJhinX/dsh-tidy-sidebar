@@ -4,6 +4,15 @@
 
 - The dropdown row's icon and label class names moved in DSH 0.2.2-rc.5: a filed row is now drawn as a panel entry, so its icon is `entryIcon` and its text `entryTitle` instead of `itemIcon` / `itemLabel`. A mirror borrows whatever the column itself draws, and both names are matched on their stable suffix, so the same build styles filed rows on either Host and nothing changes on the older one.
 
+## 0.3.38 — 2026-11-23
+
+- The column used to move on every page load, and again each time the plugin was switched back on: it was painted in the Host's order, then re-ordered, and sometimes re-ordered a second time when the Host's copy of the arrangement arrived. It is now held out of the first paint and revealed already arranged. The Host half injects the hold into every page's `<head>` — a style that hides the column's rows while `[data-tidy-boot]` is set, and a script that sets that attribute before the page draws and drops it again after 1200ms as a fallback; the browser half clears it the moment it has actually arranged the column, and also on teardown.
+- The first arrangement is drawn once. It waits for the Host's copy (400ms at most) before ranking anything, so a page that reaches the Host a moment later no longer draws one order and then another.
+- The 400ms re-scan is gone. A `MutationObserver` reports the column the moment React draws it — in the same task, before the browser paints — so the rows are arranged as they appear rather than up to 400ms later, which was the jump left over from the old scan and the reason a freshly enabled plugin shuffled twice.
+- What triggers a redraw is now the nodes themselves. React hands back a bare row on every re-render: no id, no `order`. One unranked row is enough to draw the column again, so a replaced node can no longer keep the order it used to have — the old signature counted rows and could not see a replacement.
+- The bucket's mirror pass is skipped when the dropdown has not been re-rendered, so mutations elsewhere in the page no longer rebuild every mirror for nothing.
+- Tests: the stand-in document reports mutations the way a browser does, and new cases cover a re-drawn column arranged in a single delivery, a replaced row ranked again, one mirror per filed row across a re-render, the hold surviving until the first arrangement and being released after it, and the 1200ms fallback that shows a column nothing ever arranged.
+
 ## 0.3.36 — 2026-11-16
 
 - Dragging is the one way into and out of 更多. A row dropped on 更多 files at the top of the bucket; a filed row dropped on an ordinary row comes back at that spot, and one dropped on the column's empty space comes back at the end — the only way out once every row has been filed. The Host's own pin is hidden, so filing has one mechanism instead of two that disagree.

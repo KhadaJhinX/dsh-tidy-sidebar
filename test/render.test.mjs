@@ -27,15 +27,32 @@ globalThis.setTimeout = (fn, ms) => {
 globalThis.clearTimeout = (id) => {
   timers.delete(id);
 };
-const intervals = new Map();
-let intervalSeq = 0;
-globalThis.setInterval = (fn, ms) => {
-  const id = ++intervalSeq;
-  intervals.set(id, { fn, ms });
-  return id;
+/* The bundle arranges the column from a MutationObserver, so the stand-in document tells
+   every observing node when children change and the test decides when to deliver. */
+const observed = new Set();
+class MutationObserverStub {
+  constructor(callback) {
+    this.callback = callback;
+    this.targets = [];
+    this.pending = false;
+  }
+  observe(target) {
+    this.targets.push(target);
+    observed.add(this);
+  }
+  disconnect() {
+    observed.delete(this);
+    this.targets.length = 0;
+  }
+}
+globalThis.MutationObserver = MutationObserverStub;
+const within = (node, ancestor) => {
+  for (let cursor = node; cursor !== null; cursor = cursor.parent) if (cursor === ancestor) return true;
+  return false;
 };
-globalThis.clearInterval = (id) => {
-  intervals.delete(id);
+/** One mutation reached every observer watching the node or an ancestor of it. */
+const mutated = (node) => {
+  for (const observer of observed) if (observer.targets.some((target) => within(node, target))) observer.pending = true;
 };
 /** Fire the short timers (long press), never the long retry one. */
 const flushShort = () => {
@@ -53,8 +70,21 @@ const flushRetry = () => {
     timer.fn();
   }
 };
-const flushIntervals = () => {
-  for (const entry of [...intervals.values()]) entry.fn();
+/** Deliver the queued mutations; the bundle's own edits queue another round, so this loops. */
+const flushObserver = () => {
+  for (let round = 0; round < 4; round += 1) {
+    const due = [...observed].filter((observer) => observer.pending);
+    if (due.length === 0) return;
+    for (const observer of due) {
+      observer.pending = false;
+      observer.callback([], observer);
+    }
+  }
+};
+/** Move the boot clock past the fallback timers that reveal the column. */
+const settleBoot = () => {
+  flushShort();
+  flushRetry();
 };
 const tick = async () => {
   for (let i = 0; i < 16; i += 1) await Promise.resolve();
@@ -158,11 +188,16 @@ class El {
     if (deep) for (const child of this.children) copy.appendChild(child.cloneNode(true));
     return copy;
   }
+  contains(node) {
+    for (let cursor = node; cursor !== null && cursor !== void 0; cursor = cursor.parent) if (cursor === this) return true;
+    return false;
+  }
   insertBefore(node, ref) {
     if (node.parent !== null) node.parent.children.splice(node.parent.children.indexOf(node), 1);
     const at = ref === null || ref === void 0 ? this.children.length : this.children.indexOf(ref);
     node.parent = this;
     this.children.splice(at < 0 ? this.children.length : at, 0, node);
+    mutated(this);
     return node;
   }
   querySelectorAll(selector) {
@@ -180,12 +215,15 @@ class El {
     if (child.parent !== null) child.parent.children.splice(child.parent.children.indexOf(child), 1);
     child.parent = this;
     this.children.push(child);
+    mutated(this);
     return child;
   }
   remove() {
-    if (this.parent === null) return;
-    this.parent.children.splice(this.parent.children.indexOf(this), 1);
+    const parent = this.parent;
+    if (parent === null) return;
+    parent.children.splice(parent.children.indexOf(this), 1);
     this.parent = null;
+    mutated(parent);
   }
   setAttribute(name, value) {
     this.attrs.set(name, String(value));
@@ -412,7 +450,6 @@ let surfaceEl = null;
 let winStub = null;
 function boot({ wide = true, prefs = null, anchor = true, wrap = false, omit = [] } = {}) {
   for (const dispose of disposers.splice(0)) dispose();
-  intervals.clear();
   timers.clear();
   heldWatches.length = 0;
   storage.clear();
@@ -570,7 +607,7 @@ const officialMenu = () => {
 /** Press 更多: the column appends its dropdown, and the next scan mirrors the bucket into it. */
 const openMenu = () => {
   doc.body.appendChild(officialMenu());
-  flushIntervals();
+  flushObserver();
 };
 const closeMenu = () => {
   menu()?.remove();
@@ -1097,10 +1134,10 @@ boot();
 column.remove();
 column = buildColumn();
 surfaceEl.appendChild(column);
-flushIntervals();
+flushObserver();
 check("a rebuilt column is decorated again", rows().length === 8, "rows: " + rows().length);
 doc.emit("visibilitychange");
-flushIntervals();
+flushObserver();
 check("a visibility change re-scans without a reload", rows().length === 8, "rows: " + rows().length);
 check("the page still talks to the host after a re-scan", watchRequests >= 1, String(watchRequests));
 
@@ -1361,16 +1398,26 @@ boot({ prefs: { order: [], folded: ["skills", "schedules", "im-bot"] } });
 {
   openMenu();
   const first = menuRows().map((node) => node.getAttribute("data-tidy-id")).join(",");
-  flushIntervals();
-  advance(1200);
-  flushIntervals();
+  /* React hands back a bare node whenever the Host re-renders the column: the replacement has
+     to be ranked again, and the dropdown it was mirrored into must not gain a second mirror. */
+  const stale = column.children.find((node) => node.getAttribute("data-tidy-id") === "plugins");
+  const fresh = stale.cloneNode(true);
+  fresh.removeAttribute("data-tidy-id");
+  column.insertBefore(fresh, stale);
+  stale.remove();
+  flushObserver();
+  check(
+    "a row React replaced is ranked again",
+    fresh.getAttribute("data-tidy-id") === "plugins" && fresh.style.order !== void 0 && fresh.style.order !== "",
+    String(fresh.style.order),
+  );
   const again = menuRows().map((node) => node.getAttribute("data-tidy-id")).join(",");
-  check("the bucket order survives repeated scans", first === "skills,schedules,im-bot" && again === first, first + " -> " + again);
+  check("the bucket keeps one mirror per filed row", first === "skills,schedules,im-bot" && again === first, first + " -> " + again);
   dragStart("plugins");
   dragOver(moreRow(), 0);
   dropOn(moreRow(), 0);
   dragEnd();
-  flushIntervals();
+  flushObserver();
   check(
     "a row filed while the dropdown is open lands on top of it",
     menuRows().map((node) => node.getAttribute("data-tidy-id")).join(",") === "plugins,skills,schedules,im-bot",
@@ -1387,7 +1434,7 @@ boot({ prefs: { order: ALL_IDS, folded: ALL_IDS } });
 {
   /* The list needs geometry of its own: the empty space is found by coordinates. */
   column.rect = { top: 100, height: 400, left: 0, width: 240 };
-  flushIntervals();
+  flushObserver();
   openMenu();
   const mirror = mirrorOf("skills");
   check("the filed row is in the dropdown", mirror !== null, String(mirror));
@@ -1417,7 +1464,7 @@ boot({ prefs: { order: ALL_IDS, folded: ALL_IDS } });
 boot();
 {
   column.rect = { top: 100, height: 400, left: 0, width: 240 };
-  flushIntervals();
+  flushObserver();
   dragStart("plugins");
   fire("dragover", baseEvent(column, { clientX: 100, clientY: 380 }));
   fire("drop", baseEvent(column, { clientX: 100, clientY: 380 }));
@@ -1432,7 +1479,7 @@ boot({ prefs: { order: ALL_IDS, folded: ALL_IDS } });
 {
   surfaceEl.rect = { top: 100, height: 500, left: 0, width: 240 };
   column.rect = { top: 100, height: 36, left: 0, width: 240 };
-  flushIntervals();
+  flushObserver();
   openMenu();
   const mirror = mirrorOf("skills");
   fire("dragstart", baseEvent(mirror, { clientY: 400, dataTransfer: { setData() {}, effectAllowed: "", dropEffect: "" } }));
@@ -1520,7 +1567,7 @@ boot();
   );
 }
 
-/* ---------- 28. a newer column names its dropdown rows differently ---------- */
+/* ---------- 33. a newer column names its dropdown rows differently ---------- */
 /* The dropdown's icon and label are styled by the Host, and 0.2.2-rc.5 moved those class names:
    the row is drawn as a panel entry, so its icon is `entryIcon` and its text `entryTitle` instead
    of the `itemIcon` / `itemLabel` the older column used. A mirror borrows whatever the column
@@ -1557,9 +1604,9 @@ const renamedMenu = () => {
 };
 boot({ prefs: { order: ALL_IDS, folded: ["skills"] } });
 {
-  flushIntervals();
+  flushObserver();
   doc.body.appendChild(renamedMenu());
-  flushIntervals();
+  flushObserver();
   const mirror = mirrorOf("skills");
   const item = mirror?.querySelector('[role="menuitem"]') ?? null;
   check(
@@ -1585,6 +1632,44 @@ boot({ prefs: { order: ALL_IDS, folded: ["skills"] } });
     glyph !== null && glyphIdFacts(glyph).ids.join(",") === "skills-sheet-hole-tidy-mirror-skills",
     glyph === null ? "no glyph" : glyphIdFacts(glyph).ids.join(","),
   );
+}
+
+/* ---------- 34. a column React re-drew is arranged in one delivery ---------- */
+/* The 400ms scan left a freshly drawn column sitting in the Host's order until the next tick of
+   the timer. The observer arranges it in the same delivery the DOM change is reported in, so the
+   browser never gets to paint the order it is about to replace. */
+boot();
+{
+  for (const node of [...column.children]) node.remove();
+  const redrawn = buildColumn();
+  for (const node of [...redrawn.children]) column.appendChild(node);
+  flushObserver();
+  check(
+    "a column React re-drew is arranged in one delivery",
+    rows().length === 8 && rankOrder().join(",") === PANELS.map((panel) => panel.id).join(","),
+    rankOrder().join(","),
+  );
+}
+
+/* ---------- 35. the Host holds the column until this half arranges it ---------- */
+/* lib/index.js sets the attribute from the page's own head, so the column is hidden from the
+   first paint; this half releases the hold once an arrangement is actually drawn. */
+boot();
+{
+  const html = doc.documentElement;
+  html.setAttribute("data-tidy-boot", "");
+  check("the column is held while the first answer is in flight", html.hasAttribute("data-tidy-boot"), "");
+  await tick();
+  check("the hold is released once the column is arranged", html.hasAttribute("data-tidy-boot") === false, "");
+}
+
+/* ---------- 36. a column that is never arranged is shown anyway ---------- */
+boot();
+{
+  const html = doc.documentElement;
+  html.setAttribute("data-tidy-boot", "");
+  flushRetry();
+  check("a page that never arranged still shows its column", html.hasAttribute("data-tidy-boot") === false, "");
 }
 
 for (const r of results) console.log((r.pass ? "PASS " : "FAIL ") + r.name + "  ->  " + r.detail);

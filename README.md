@@ -61,7 +61,10 @@ The plugin does not build a column of its own: it finds the one the built-in sid
 | --- | --- | --- |
 | Host half | `lib/index.js` | Two routes under `/tidy-sidebar`: `prefs` (GET/POST the arrangement) and `watch` (a suspended GET that answers when the arrangement changes). Writes go through a temp file and `rename`, so a half-written file is never read. |
 | Browser half | `lib/client.js` | The decorator: tags each row with its panel id, applies the arrangement, mirrors the filed rows into the column's own dropdown, and owns the drag, touch and sync behaviour. |
+| Head rows | `lib/index.js` | Pushed into every page through `webserver/index-inject`: a style that holds the column's rows out of the first paint (`[data-tidy-boot] [class*="panelList"]>*{visibility:hidden}`) and a script that sets `data-tidy-boot` on `<html>` and drops it again after 1200ms. The browser half clears it as soon as it has arranged the column, so the Host's order is never painted first. |
 | Patch layer | `cordis.patch.yml` | A plain `insert` of this package. The built-in `ui-sidebar` row stays enabled, which is what keeps other plugins' sidebar rows — the market's, for one — alive across a reload of this bundle. |
+
+The browser half does not poll. A `MutationObserver` on the document reports the column the moment React draws it — in that same task, before the browser paints — so the rows are already arranged when they become visible. A row React re-renders arrives as a bare node with no id and no `order`; one unranked row is what tells the decorator to draw the column again, which is also why a replaced node cannot keep a stale order.
 
 The arrangement is `{"order": [...ids], "folded": [...ids]}` — the row order and the rows inside 更多. Whether the dropdown is open belongs to the column, so the plugin does not store it. Unknown ids are ignored, so a plugin you uninstall simply drops out of the arrangement.
 
