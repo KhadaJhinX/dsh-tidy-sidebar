@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.39 — 2026-12-14
+
+- The dropdown row's halves are found by shape instead of by name, so a release that renames them no longer needs a release of this plugin. 0.3.37 matched `itemIcon` / `itemLabel` *and* `entryIcon` / `entryTitle` on their stable suffix; DSH 0.3.0-rc.1 moved the dropdown out of the sidebar bundle into `@deepseek-ai/dsh-client-ui-primitives` and dropped the `entry*` spelling entirely, so half of that list was dead weight and the list could never name the next rename. A mirror now reads the icon from the sample's first child and the label from the deepest last descendant — an icon, then a label, sometimes inside a flex parent that reserves room for the pin, which is the shape every release has kept. The old names are still matched, but only as a fallback for a release that nests the halves somewhere unexpected.
+- The label lookup reached the wrong element on the shipped column. The column wraps its label in a flex parent (`entryName` / `itemName`), so "the sample's last child" was that wrapper, not the label: copying its class would have styled a mirror's text with the wrapper's class and left the label bare. Reading through the wrapper is what the name match had been quietly doing, and the shape check now does it on its own.
+- Tests: the rename fixture no longer spells any shipped class name, so a mirror that still matched names would find nothing and fail. Two new cases cover the shipped nesting — the label is reached through its wrapper, the wrapper's class never lands on the mirror, and a label-only row still yields its text.
+
 ## 0.3.37 — 2026-11-19
 
 - The dropdown row's icon and label class names moved in DSH 0.2.2-rc.5: a filed row is now drawn as a panel entry, so its icon is `entryIcon` and its text `entryTitle` instead of `itemIcon` / `itemLabel`. A mirror borrows whatever the column itself draws, and both names are matched on their stable suffix, so the same build styles filed rows on either Host and nothing changes on the older one.

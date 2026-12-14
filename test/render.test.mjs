@@ -1567,12 +1567,15 @@ boot();
   );
 }
 
-/* ---------- 33. a newer column names its dropdown rows differently ---------- */
-/* The dropdown's icon and label are styled by the Host, and 0.2.2-rc.5 moved those class names:
-   the row is drawn as a panel entry, so its icon is `entryIcon` and its text `entryTitle` instead
-   of the `itemIcon` / `itemLabel` the older column used. A mirror borrows whatever the column
-   itself draws, so it has to follow the rename — otherwise every filed row lands in the dropdown
-   as a bare, unstyled span. */
+/* ---------- 33. a mirror borrows the row's shapes, not its class names ---------- */
+/* Every release names the dropdown row's two halves differently — `itemIcon` / `itemLabel` in the
+   sidebar bundle, `entryIcon` / `entryTitle` while the column drew its own entries, and now
+   `itemIcon` / `itemLabel` again inside the primitives bundle — and the icon and text keep moving
+   between those names. Matching any spelling would mean naming every release in the plugin, which
+   is the maintenance this check exists to make unnecessary. A mirror instead copies the sample
+   row's *first* child and its *last* child, the shape every release has kept, so this fixture
+   deliberately uses class names no release ever shipped: a mirror that still matched names would
+   find nothing here. */
 const renamedMenu = () => {
   const menu = new El("div");
   menu.className = "_surface_ri079_1 _list_4ub78_7 _wtg9ga_moreMenu _portal_4ub78_41";
@@ -1582,18 +1585,19 @@ const renamedMenu = () => {
   menu.appendChild(viewport);
   for (const label of ["浏览更多插件", "创建你的插件"]) {
     const wrap = new El("div");
-    wrap.className = "EWdd3W_sidebarEntry";
+    wrap.className = "_sidebarEntry_4ub78_7";
     const item = new El("button");
     item.className = "_item_4ub78_90";
     item.setAttribute("type", "button");
     item.setAttribute("role", "menuitem");
     const icon = new El("span");
-    icon.className = "EWdd3W_entryIcon";
+    /* A suffix no release spells: only a structural copy can find it. */
+    icon.className = "_glyphSlot_4ub78_7";
     item.appendChild(icon);
     const name = new El("span");
-    name.className = "EWdd3W_entryName";
+    name.className = "_nameSlot_4ub78_7";
     const title = new El("span");
-    title.className = "EWdd3W_entryTitle";
+    title.className = "_labelSlot_4ub78_7";
     title.textContent = label;
     name.appendChild(title);
     item.appendChild(name);
@@ -1609,32 +1613,125 @@ boot({ prefs: { order: ALL_IDS, folded: ["skills"] } });
   flushObserver();
   const mirror = mirrorOf("skills");
   const item = mirror?.querySelector('[role="menuitem"]') ?? null;
+  /* The mirror's own halves are the first and last child of its button; their classes are the
+     ones the sample carried, whatever those happen to be called. */
+  const halves = item === null ? [] : [...item.children];
+  const icon = halves[0] ?? null;
+  const label = halves[halves.length - 1] ?? null;
   check(
-    "a mirror finds a renamed row's icon",
-    item?.querySelector('[class*="entryIcon"]') !== null,
-    String(item?.querySelector('[class*="entryIcon"]')?.className),
+    "a mirror takes the icon shape the sample row uses",
+    icon !== null && icon.className === "_glyphSlot_4ub78_7",
+    icon === null ? "no icon" : String(icon.className),
   );
   check(
-    "a mirror borrows the renamed row's label style",
-    item?.querySelector("[class*=\"entryTitle\"]")?.className === "EWdd3W_entryTitle",
-    String(item?.querySelector("[class*=\"entryTitle\"]")?.className),
+    "a mirror takes the label shape the sample row uses",
+    label !== null && label.className === "_labelSlot_4ub78_7",
+    label === null ? "no label" : String(label.className),
   );
   check(
-    "the renamed row's own text is what the mirror shows",
-    item?.querySelector("[class*=\"entryTitle\"]")?.textContent === rowOf("skills")?.getAttribute("aria-label"),
-    String(item?.querySelector("[class*=\"entryTitle\"]")?.textContent),
+    "the row's own text is what the mirror shows",
+    label?.textContent === rowOf("skills")?.getAttribute("aria-label"),
+    String(label?.textContent),
   );
-  const glyph = item?.querySelector('[class*="entryIcon"]') ?? null;
   /* The glyph itself is still the row's own artwork, just re-idded so a mask inside it cannot
      resolve back into the hidden row that is still sitting in the column. */
   check(
-    "the mirror still draws the row's own glyph under the new name",
-    glyph !== null && glyphIdFacts(glyph).ids.join(",") === "skills-sheet-hole-tidy-mirror-skills",
-    glyph === null ? "no glyph" : glyphIdFacts(glyph).ids.join(","),
+    "the mirror still draws the row's own glyph",
+    icon !== null && glyphIdFacts(icon).ids.join(",") === "skills-sheet-hole-tidy-mirror-skills",
+    icon === null ? "no glyph" : glyphIdFacts(icon).ids.join(","),
+  );
+  /* A row that shows only a label must not lose it: the last child is then also the first, so
+     the same structural copy still puts the text where the sample has it. */
+  const bare = renamedMenu();
+  for (const node of [...bare.querySelectorAll('[role="menuitem"]')]) node.firstElementChild?.remove();
+  /* The test DOM supports only the selectors the plugin itself uses, so the old menu is found by
+     walking the body rather than by a class selector. */
+  const menus = [...doc.body.children].filter((node) => String(node.className).includes("moreMenu"));
+  const stale = menus.find((node) => node !== bare) ?? null;
+  if (stale !== null) stale.remove();
+  doc.body.appendChild(bare);
+  flushObserver();
+  const bareItem = mirrorOf("skills")?.querySelector('[role="menuitem"]') ?? null;
+  const bareHalves = bareItem === null ? [] : [...bareItem.children];
+  check(
+    "a label-only row still yields its text",
+    bareHalves.length !== 0 && bareHalves[bareHalves.length - 1].className === "_labelSlot_4ub78_7",
+    String(bareHalves[bareHalves.length - 1]?.className),
   );
 }
 
-/* ---------- 34. a column React re-drew is arranged in one delivery ---------- */
+/* ---------- 34. the shipped dropdown nests its label inside a flex parent ---------- */
+/* The fixture above puts the icon and the label side by side, which is the shape the older column
+   used. The shipped column wraps the label in a flex parent that reserves room for the pin
+   (`entryName` in 0.2.2-rc.5, `itemName` in the primitives bundle), so the row's last child is
+   that parent, not the label. Copying the last child's class would style the mirror's text with
+   the *parent's* class and leave the label bare — the shape check has to reach through the
+   wrapper to the label itself. This fixture is the shipped shape, named as the primitives bundle
+   names it, and the mirror must still land on the label. */
+const nestedMenu = () => {
+  const menu = new El("div");
+  menu.className = "_surface_hRNjzW_1 _list_hRNjzW_7 _root_hRNjzW_11 _wtg9ga_moreMenu _portal_hRNjzW_41";
+  menu.setAttribute("role", "menu");
+  const viewport = new El("div");
+  viewport.className = "_viewport_hRNjzW_19";
+  menu.appendChild(viewport);
+  for (const label of ["浏览更多插件", "创建你的插件"]) {
+    const wrap = new El("div");
+    wrap.className = "_itemWrap_hRNjzW_90";
+    const item = new El("button");
+    item.className = "_item_hRNjzW_90 dsh-tidy-grab";
+    item.setAttribute("type", "button");
+    item.setAttribute("role", "menuitem");
+    const icon = new El("span");
+    icon.className = "_itemIcon_hRNjzW_148";
+    item.appendChild(icon);
+    /* The flex parent that holds the label, with the pin's slot beside it. */
+    const name = new El("span");
+    name.className = "_itemName_hRNjzW_170";
+    const title = new El("span");
+    title.className = "_itemLabel_hRNjzW_190";
+    title.textContent = label;
+    name.appendChild(title);
+    item.appendChild(name);
+    wrap.appendChild(item);
+    viewport.appendChild(wrap);
+  }
+  return menu;
+};
+boot({ prefs: { order: ALL_IDS, folded: ["memory"] } });
+{
+  flushObserver();
+  const old = menu() ?? null;
+  if (old !== null) old.remove();
+  doc.body.appendChild(nestedMenu());
+  flushObserver();
+  const item = mirrorOf("memory")?.querySelector('[role="menuitem"]') ?? null;
+  const halves = item === null ? [] : [...item.children];
+  const icon = halves[0] ?? null;
+  const label = halves[halves.length - 1] ?? null;
+  check(
+    "a nested label is reached through its wrapper",
+    label !== null && label.className === "_itemLabel_hRNjzW_190",
+    label === null ? "no label" : String(label.className),
+  );
+  check(
+    "the nested shape still styles the mirror's icon",
+    icon !== null && icon.className === "_itemIcon_hRNjzW_148",
+    icon === null ? "no icon" : String(icon.className),
+  );
+  check(
+    "the nested label is never the wrapper's class",
+    label !== null && String(label.className).includes("itemName") === false,
+    label === null ? "no label" : String(label.className),
+  );
+  check(
+    "the nested label shows the row's own name",
+    label?.textContent === rowOf("memory")?.getAttribute("aria-label"),
+    String(label?.textContent),
+  );
+}
+
+/* ---------- 35. a column React re-drew is arranged in one delivery ---------- */
 /* The 400ms scan left a freshly drawn column sitting in the Host's order until the next tick of
    the timer. The observer arranges it in the same delivery the DOM change is reported in, so the
    browser never gets to paint the order it is about to replace. */
